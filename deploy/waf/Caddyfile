@@ -1,0 +1,61 @@
+# 望哨 Sentinel 2.0 · 生产 WAF 节点
+{
+	order coraza_waf first
+	admin off
+	grace_period 10s
+}
+
+(security_headers) {
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "geolocation=(), microphone=(), camera=()"
+		-Server
+	}
+}
+
+:80 {
+	import security_headers
+
+	coraza_waf {
+		directives `
+			Include /etc/coraza/wangsao_coraza.conf
+			Include /etc/coraza/crs/crs-setup.conf
+			Include /etc/coraza/crs/rules/*.conf
+		`
+	}
+
+	handle /health {
+		respond "OK" 200
+	}
+
+	reverse_proxy {$WANGSAO_UPSTREAM:app:8000} {
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+}
+
+:443 {
+	import security_headers
+	tls internal
+
+	coraza_waf {
+		directives `
+			Include /etc/coraza/wangsao_coraza.conf
+			Include /etc/coraza/crs/crs-setup.conf
+			Include /etc/coraza/crs/rules/*.conf
+		`
+	}
+
+	handle /health {
+		respond "OK" 200
+	}
+
+	reverse_proxy {$WANGSAO_UPSTREAM:app:8000} {
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+}

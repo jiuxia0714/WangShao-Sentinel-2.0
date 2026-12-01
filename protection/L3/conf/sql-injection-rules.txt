@@ -1,0 +1,210 @@
+# sql-injection-rules.txt
+# 望哨系统 L3 数据禁区层 - SQL 注入检测规则
+# 每行一条正则表达式，匹配到的SQL将被拒绝
+# 规则按顺序匹配，匹配即拦截
+
+# ===== 经典注入特征 =====
+(?i)\bUNION\s+(ALL\s+)?SELECT\b
+(?i)\bUNION\s+SELECT\b
+(?i)(\bor\b|\band\b)\s+['\"]?\d+['\"]?\s*=\s*['\"]?\d+['\"]?
+(?i)(\bor\b|\band\b)\s+['\"]?[a-zA-Z]+['\"]?\s*=\s*['\"]?[a-zA-Z]+['\"]?
+(?i)\b1\s*=\s*1\b
+(?i)\b'1'\s*=\s*'1'\b
+(?i)\b\"1\"\s*=\s*\"1\"\b
+(?i)\bor\s+1=1\b
+(?i)\band\s+1=1\b
+(?i)\bor\s+'1'='1'\b
+(?i)\band\s+'1'='1'\b
+
+# ===== 注释绕过 =====
+(?i)--\s*$
+(?i)--\s+\S
+(?i)#\s*$
+(?i)#\s+\S
+(?i)/\*.*\*/
+(?i)/\*!.*\*/
+(?i);\s*--
+(?i);\s*#
+
+# ===== 堆叠查询 =====
+;\s*(SELECT|INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|EXEC|EXECUTE|UNION|DECLARE|CAST|CONVERT)\b
+
+# ===== 延迟注入（时间盲注）=====
+(?i)\bSLEEP\s*\(\s*\d+\s*\)
+(?i)\bBENCHMARK\s*\(\s*\d+\s*,
+(?i)\bWAITFOR\s+DELAY\s+
+(?i)\bPG_SLEEP\s*\(\s*\d+\s*\)
+(?i)\bDBMS_LOCK\.SLEEP\s*\(
+(?i)\bRANDOMBLOB\s*\(\s*\d+\s*,\s*\d+\s*\)
+(?i)\bHEX\s*\(\s*BENCHMARK
+
+# ===== 报错注入 =====
+(?i)\bEXTRACTVALUE\s*\(
+(?i)\bUPDATEXML\s*\(
+(?i)\bCONVERT\s*\(.*USING
+(?i)\bCAST\s*\(.*AS\s+(CHAR|VARCHAR|SIGNED|UNSIGNED|INT|INTEGER)
+(?i)\bFLOOR\s*\(\s*\(SELECT\s+COUNT\s*\(\s*\*\s*\)
+(?i)\bGROUP\s+BY\s+.*HAVING\s+MIN\s*\(
+(?i)\bEXP\s*\(\s*~
+(?i)\bGTID_SUBSET\s*\(
+(?i)\bGTID_SUBTRACT\s*\(
+(?i)\bST_LATFROMGEOHASH\s*\(
+(?i)\bST_LONGFROMGEOHASH\s*\(
+(?i)\bST_GEOMFROMGEOHASH\s*\(
+(?i)\bST_POINTFROMGEOHASH\s*\(
+
+# ===== 布尔盲注 =====
+(?i)\bIF\s*\(.*THEN
+(?i)\bCASE\s+WHEN.*THEN
+(?i)\bELT\s*\(
+(?i)\bFIELD\s*\(
+(?i)\bFIND_IN_SET\s*\(
+(?i)\bMAKE_SET\s*\(
+(?i)\bSUBSTRING_INDEX\s*\(.*,\s*\(SELECT
+(?i)\bMID\s*\(.*,\s*\(SELECT
+(?i)\bSUBSTR\s*\(.*,\s*\(SELECT
+(?i)\bSUBSTRING\s*\(.*,\s*\(SELECT
+(?i)\bLEFT\s*\(.*,\s*\(SELECT
+(?i)\bRIGHT\s*\(.*,\s*\(SELECT
+(?i)\bASCII\s*\(\s*\(SELECT
+(?i)\bORD\s*\(\s*\(SELECT
+(?i)\bCHAR\s*\(\s*\(SELECT
+(?i)\bHEX\s*\(\s*\(SELECT
+(?i)\bUNHEX\s*\(\s*\(SELECT
+(?i)\bLENGTH\s*\(\s*\(SELECT
+(?i)\bCHAR_LENGTH\s*\(\s*\(SELECT
+(?i)\bBIT_LENGTH\s*\(\s*\(SELECT
+
+# ===== 信息收集 =====
+(?i)\bINFORMATION_SCHEMA\b
+(?i)\bMYSQL\.USER\b
+(?i)\bMYSQL\.DB\b
+(?i)\bPERFORMANCE_SCHEMA\b
+(?i)\bSYS\.SCHEMA\b
+(?i)\bVERSION\s*\(\s*\)
+(?i)\bDATABASE\s*\(\s*\)
+(?i)\bSCHEMA\s*\(\s*\)
+(?i)\bUSER\s*\(\s*\)
+(?i)\bCURRENT_USER\b
+(?i)\bCURRENT_USER\s*\(\s*\)
+(?i)\bSESSION_USER\b
+(?i)\bSYSTEM_USER\b
+(?i)\b@@VERSION
+(?i)\b@@DATADIR
+(?i)\b@@BASEDIR
+(?i)\b@@PLUGINDIR
+(?i)\b@@CHARACTER_SETS_DIR
+(?i)\b@@HOSTNAME
+(?i)\b@@PORT
+(?i)\b@@SOCKET
+(?i)\b@@PID_FILE
+(?i)\b@@LOG_ERROR
+(?i)\b@@GENERAL_LOG_FILE
+(?i)\b@@SLOW_QUERY_LOG_FILE
+(?i)\b@@AUDIT_LOG_FILE
+(?i)\bTABLE_NAME\s+FROM\s+INFORMATION_SCHEMA
+(?i)\bCOLUMN_NAME\s+FROM\s+INFORMATION_SCHEMA
+(?i)\bSCHEMA_NAME\s+FROM\s+INFORMATION_SCHEMA
+
+# ===== 命令执行 =====
+(?i)\bSYSTEM\s*\(
+(?i)\bEXEC\s*\(
+(?i)\bEXECUTE\s*\(
+(?i)\bxp_cmdshell\b
+(?i)\bsp_executesql\b
+(?i)\bINTO\s+DUMPFILE\b
+(?i)\bINTO\s+OUTFILE\b
+(?i)\bLOAD_FILE\s*\(
+(?i)\bLOAD_DATA\s+INFILE\b
+(?i)\bLOAD\s+XML\s+INFILE\b
+(?i)\bSELECT\s+.*\s+INTO\s+OUTFILE
+(?i)\bSELECT\s+.*\s+INTO\s+DUMPFILE
+(?i)\bGENERAL_LOG\b
+(?i)\bSLOW_LOG\b
+(?i)\bLOG_OUTPUT\b
+
+# ===== 十六进制/字符编码绕过 =====
+(?i)0x[0-9a-fA-F]{8,}
+(?i)\bCHAR\s*\(\s*\d+\s*(,\s*\d+\s*)*\)
+(?i)\bCONCAT\s*\(\s*0x
+(?i)\bUNHEX\s*\(\s*'
+(?i)\bCONV\s*\(\s*[0-9a-fA-F]+\s*,
+(?i)\bBINARY\s+\d+
+(?i)\bCAST\s*\(\s*0x
+(?i)\bCONVERT\s*\(\s*0x
+
+# ===== 宽字节/编码绕过 =====
+(?i)%bf%27
+(?i)%df%27
+(?i)%a0%27
+(?i)\\xbf\\x27
+(?i)\\xdf\\x27
+
+# ===== 二次注入 =====
+(?i)\\\s*\$\{
+(?i)\\\s*\$\(
+(?i)\\\s*`
+
+# ===== 模板注入（SQL模板）=====
+(?i)\$\{.*\}
+(?i)\{\{.*\}\}
+(?i){%.*%}
+
+# ===== 危险函数组合 =====
+(?i)\bINTO\s+@
+(?i)\bSET\s+@.*=
+(?i)\bPREPARE\s+
+(?i)\bEXECUTE\s+USING
+(?i)\bDEALLOCATE\s+PREPARE
+(?i)\bHANDLER\s+
+(?i)\bOPEN\s+.*\s+FOR
+(?i)\bFETCH\s+
+(?i)\bCLOSE\s+
+
+# ===== MySQL 特定危险操作 =====
+(?i)\bDESCRIBE\s+
+(?i)\bEXPLAIN\s+
+(?i)\bSHOW\s+(DATABASES|TABLES|COLUMNS|INDEX|STATUS|VARIABLES|PROCESSLIST|GRANTS|CREATE|WARNINGS|ERRORS|ENGINES|PLUGINS|PRIVILEGES|PROFILE|PROFILES|REPLICATION|SLAVE|MASTER|BINARY|BINLOG|RELAYLOG|FUNCTION|PROCEDURE|TRIGGER|EVENT|VIEW|TABLE|DATABASE|SCHEMA)
+(?i)\bKILL\s+
+(?i)\bSHUTDOWN\b
+(?i)\bFLUSH\s+(HOSTS|LOGS|PRIVILEGES|STATUS|TABLES|QUERY\s+CACHE|MASTER|SLAVE|PRIVILEGES)
+(?i)\bRESET\s+(MASTER|SLAVE|QUERY\s+CACHE)
+(?i)\bPURGE\s+BINARY\s+LOGS
+(?i)\bCHANGE\s+MASTER
+(?i)\bSTART\s+SLAVE
+(?i)\bSTOP\s+SLAVE
+(?i)\bGRANT\s+
+(?i)\bREVOKE\s+
+(?i)\bCREATE\s+USER
+(?i)\bDROP\s+USER
+(?i)\bALTER\s+USER
+(?i)\bRENAME\s+USER
+(?i)\bSET\s+PASSWORD
+(?i)\bPASSWORD\s*\(
+
+# ===== 批量导出特征 =====
+(?i)\bSELECT\s+\*\s+FROM\s+\w+\s*$
+(?i)\bSELECT\s+\*\s+FROM\s+\w+\s+LIMIT\s+\d{4,}
+(?i)\bINTO\s+OUTFILE
+(?i)\bINTO\s+DUMPFILE
+(?i)\bLOAD\s+DATA\s+INFILE
+(?i)\bSELECT\s+.*\s+INTO\s+@
+(?i)\bSELECT\s+.*\s+INTO\s+OUTFILE
+(?i)\bSELECT\s+.*\s+INTO\s+DUMPFILE
+
+# ===== 表名/列名枚举特征 =====
+(?i)\bLIMIT\s+\d+\s*,\s*\d+
+(?i)\bOFFSET\s+\d+
+(?i)\bORDER\s+BY\s+\d+
+(?i)\bGROUP\s+BY\s+\d+
+(?i)\bUNION\s+SELECT\s+\d+
+(?i)\bORDER\s+BY\s+\(SELECT
+(?i)\bGROUP\s+BY\s+\(SELECT
+
+# ===== 通用注入特征（高误报，谨慎使用）=====
+(?i)['\"]\s*(or|and)\s+['\"]?\d
+(?i)\)\s*(or|and)\s+\(
+(?i)\b(or|and)\s+sleep\s*\(
+(?i)\b(or|and)\s+benchmark\s*\(
+(?i)\b(or|and)\s+extractvalue\s*\(
+(?i)\b(or|and)\s+updatexml\s*\(

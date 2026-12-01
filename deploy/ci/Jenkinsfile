@@ -1,0 +1,57 @@
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        buildDiscarder(logRotator(numToKeepStr: '30'))
+    }
+
+    environment {
+        PYTHONIOENCODING = 'utf-8'
+    }
+
+    stages {
+        stage('准备') {
+            steps {
+                sh 'python3 -m venv .venv || true'
+                sh '. .venv/bin/activate && pip install -q -r hardener/requirements.txt semgrep'
+            }
+        }
+
+        stage('扫描 · 加固') {
+            steps {
+                sh '''
+                    . .venv/bin/activate
+                    python hardener/cli.py --backend ./src --out ./wangsao-output --stack auto --json > summary.json
+                '''
+            }
+        }
+
+        stage('质量门') {
+            steps {
+                sh '''
+                    . .venv/bin/activate
+                    python - <<'PY'
+                    import json, sys
+                    data = json.load(open("summary.json", encoding="utf-8"))
+                    high = data.get("summary", {}).get("severity", {}).get("high", 0)
+                    print(f"high={high}")
+                    sys.exit(1 if high > 0 else 0)
+                    PY
+                '''
+            }
+        }
+
+        stage('归档') {
+            steps {
+                archiveArtifacts artifacts: 'wangsao-output/**, summary.json', fingerprint: true
+            }
+        }
+    }
+
+    post {
+        always {
+            cleanWs()
+        }
+    }
+}

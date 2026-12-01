@@ -1,0 +1,43 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "wangsao.fullname" . }}-waf
+  labels:
+    {{- include "wangsao.labels" . | nindent 4 }}
+data:
+  Caddyfile: |
+    {
+        order coraza_waf first
+        admin off
+    }
+
+    :80 {
+        coraza_waf {
+            directives `
+                Include /etc/coraza/wangsao_coraza.conf
+            `
+        }
+        handle /health {
+            respond "OK" 200
+        }
+        reverse_proxy {{ .Values.upstream }} {
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-For {remote_host}
+        }
+    }
+
+  wangsao_coraza.conf: |
+    SecRuleEngine On
+    SecRequestBodyAccess On
+    SecResponseBodyAccess Off
+    SecRequestBodyLimit 10485760
+    SecRequestBodyLimitAction Reject
+
+    SecRule REQUEST_HEADERS:User-Agent "@rx (?i)(sqlmap|nikto|nmap|acunetix|nessus|wpscan|gobuster)" \
+        "id:200010,phase:1,deny,status:403,log,msg:'scanner blocked'"
+    SecRule REQUEST_URI|ARGS "(?i)(union[\s\+]+select|information_schema|sleep\(|benchmark\()" \
+        "id:200020,phase:2,deny,status:403,log,msg:'sqli blocked'"
+    SecRule REQUEST_URI|ARGS "(?i)(<script|javascript:|onerror\s*=|onload\s*=)" \
+        "id:200030,phase:2,deny,status:403,log,msg:'xss blocked'"
+    SecRule REQUEST_URI "@rx ^/actuator/(env|beans|heapdump|threaddump|jolokia)" \
+        "id:200060,phase:1,deny,status:403,log,msg:'actuator blocked'"

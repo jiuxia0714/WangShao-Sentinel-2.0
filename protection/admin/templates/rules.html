@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>望哨 管控中心 - 规则管理</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background: #f5f7fa; }
+        .navbar { background: linear-gradient(135deg, #1a237e, #283593); }
+        .navbar-brand { color: #fff !important; font-weight: 700; }
+        .nav-link { color: rgba(255,255,255,0.85) !important; }
+        .nav-link.active, .nav-link:hover { color: #fff !important; background: rgba(255,255,255,0.1); border-radius: 6px; }
+        .card { border: none; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+        .card-header { background: #fff; border-bottom: 1px solid #eee; font-weight: 600; }
+        .filter-bar { background: #fff; padding: 15px; border-radius: 10px; margin-bottom: 15px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+        .table th { background: #f8f9fa; font-weight: 600; font-size: 13px; }
+        .table td { font-size: 13px; vertical-align: middle; }
+        .badge-layer { font-size: 11px; padding: 3px 8px; }
+        .badge-L1 { background: #e3f2fd; color: #1565c0; }
+        .badge-L2 { background: #fff3e0; color: #ef6c00; }
+        .badge-L3 { background: #fce4ec; color: #c2185b; }
+        .rule-content { font-family: monospace; font-size: 11px; color: #555; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .switch { position: relative; display: inline-block; width: 44px; height: 24px; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #ccc; transition: .3s; border-radius: 24px; }
+        .slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px; background-color: white; transition: .3s; border-radius: 50%; }
+        input:checked + .slider { background-color: #4caf50; }
+        input:checked + .slider:before { transform: translateX(20px); }
+        .stat-card { background: #fff; border-radius: 10px; padding: 15px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); text-align: center; }
+        .stat-card .value { font-size: 28px; font-weight: 700; }
+        .stat-card .label { color: #666; font-size: 13px; }
+        .modal-body { max-height: 70vh; overflow-y: auto; }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark">
+        <div class="container-fluid">
+            <a class="navbar-brand" href="/">望哨 管控中心</a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav me-auto">
+                    <li class="nav-item"><a class="nav-link" href="/">态势总览</a></li>
+                    <li class="nav-item"><a class="nav-link" href="/logs">攻击日志</a></li>
+                    <li class="nav-item"><a class="nav-link active" href="/rules">规则管理</a></li>
+                    <li class="nav-item"><a class="nav-link" href="/status">系统状态</a></li>
+                    <li class="nav-item"><a class="nav-link" href="/history">历史记录</a></li>
+                </ul>
+                <ul class="navbar-nav">
+                    <li class="nav-item"><span class="nav-link">{{ username }}</span></li>
+                    <li class="nav-item"><a class="nav-link" href="/logout">退出</a></li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container-fluid p-4">
+        <!-- 统计卡片 -->
+        <div class="row g-3 mb-4">
+            <div class="col-md-3"><div class="stat-card"><div class="value text-primary" id="totalRules">--</div><div class="label">规则总数</div></div></div>
+            <div class="col-md-3"><div class="stat-card"><div class="value text-success" id="enabledRules">--</div><div class="label">已启用</div></div></div>
+            <div class="col-md-3"><div class="stat-card"><div class="value text-secondary" id="disabledRules">--</div><div class="label">已禁用</div></div></div>
+            <div class="col-md-3"><div class="stat-card"><div class="value text-warning" id="totalHits">--</div><div class="label">累计命中</div></div></div>
+        </div>
+
+        <!-- 筛选栏 -->
+        <div class="filter-bar">
+            <div class="row g-2 align-items-end">
+                <div class="col-md-3">
+                    <label class="form-label small">按层级筛选</label>
+                    <select class="form-select form-select-sm" id="filterLayer" onchange="loadRules()">
+                        <option value="">全部层级</option>
+                        <option value="L1">L1 外域接入层</option>
+                        <option value="L2">L2 核心业务层</option>
+                        <option value="L3">L3 数据禁区层</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small">按状态筛选</label>
+                    <select class="form-select form-select-sm" id="filterEnabled" onchange="loadRules()">
+                        <option value="">全部状态</option>
+                        <option value="true">已启用</option>
+                        <option value="false">已禁用</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small">搜索规则名称</label>
+                    <input type="text" class="form-control form-control-sm" id="filterSearch" placeholder="输入关键词" oninput="filterTable()">
+                </div>
+                <div class="col-md-3 text-end">
+                    <button class="btn btn-primary btn-sm" onclick="showAddModal()">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                        添加自定义规则
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 规则表格 -->
+        <div class="card">
+            <div class="card-header">防护规则列表</div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0" id="rulesTable">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>规则名称</th>
+                                <th>层级</th>
+                                <th>类型</th>
+                                <th>规则内容</th>
+                                <th>命中次数</th>
+                                <th>创建时间</th>
+                                <th>状态</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="rulesBody">
+                            <tr><td colspan="9" class="text-center text-muted py-4">加载中...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 添加规则弹窗 -->
+    <div class="modal fade" id="addModal" tabindex="-1">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">添加自定义防护规则</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="addForm">
+                        <div class="mb-3">
+                            <label class="form-label">规则名称 <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control" id="ruleName" required placeholder="如: 自定义SQL注入拦截">
+                        </div>
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-4">
+                                <label class="form-label">生效层级 <span class="text-danger">*</span></label>
+                                <select class="form-select" id="ruleLayer" required>
+                                    <option value="">请选择</option>
+                                    <option value="L1">L1 外域接入层 (WAF)</option>
+                                    <option value="L2">L2 核心业务层 (沙箱)</option>
+                                    <option value="L3">L3 数据禁区层 (数据库)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">规则类型 <span class="text-danger">*</span></label>
+                                <select class="form-select" id="ruleType" required>
+                                    <option value="">请选择</option>
+                                    <option value="waf">WAF拦截规则</option>
+                                    <option value="rate_limit">速率限制</option>
+                                    <option value="access_control">访问控制</option>
+                                    <option value="seccomp">系统调用过滤</option>
+                                    <option value="iptables">防火墙规则</option>
+                                    <option value="process">进程管控</option>
+                                    <option value="sql_filter">SQL过滤</option>
+                                    <option value="masking">数据脱敏</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">初始状态</label>
+                                <select class="form-select" id="ruleEnabled">
+                                    <option value="1" selected>启用</option>
+                                    <option value="0">禁用</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">规则描述</label>
+                            <input type="text" class="form-control" id="ruleDesc" placeholder="简要描述规则用途">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">规则内容 <span class="text-danger">*</span></label>
+                            <textarea class="form-control" id="ruleContent" rows="5" required style="font-family:monospace;font-size:13px;" placeholder="请输入规则内容，如:&#10;SecRule ARGS \"(union.*select)\" \"deny,status:403\""></textarea>
+                            <div class="form-text">规则内容将直接注入对应层的防护模板，请确保语法正确</div>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="button" class="btn btn-primary" onclick="addRule()">确认添加</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 详情弹窗 -->
+    <div class="modal fade" id="detailModal" tabindex="-1">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">规则详情</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body" id="detailBody"></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        let allRules = [];
+
+        async function loadRules() {
+            const layer = document.getElementById('filterLayer').value;
+            const enabled = document.getElementById('filterEnabled').value;
+            let url = '/api/rules?';
+            if (layer) url += 'layer=' + layer + '&';
+            if (enabled) url += 'enabled=' + enabled;
+
+            try {
+                const res = await fetch(url);
+                const data = await res.json();
+                if (data.code !== 200) return;
+
+                allRules = data.data;
+                renderRules(allRules);
+
+                // 统计
+                document.getElementById('totalRules').textContent = allRules.length;
+                document.getElementById('enabledRules').textContent = allRules.filter(r => r.enabled).length;
+                document.getElementById('disabledRules').textContent = allRules.filter(r => !r.enabled).length;
+                document.getElementById('totalHits').textContent = allRules.reduce((s, r) => s + (r.hit_count || 0), 0).toLocaleString();
+            } catch (err) {
+                console.error('加载规则失败:', err);
+            }
+        }
+
+        function renderRules(rules) {
+            const tbody = document.getElementById('rulesBody');
+            if (rules.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="9" class="text-center text-muted py-4">暂无规则</td></tr>';
+                return;
+            }
+
+            const typeNames = {
+                'waf': 'WAF拦截', 'rate_limit': '速率限制', 'access_control': '访问控制',
+                'seccomp': '系统调用', 'iptables': '防火墙', 'process': '进程管控',
+                'sql_filter': 'SQL过滤', 'masking': '数据脱敏'
+            };
+
+            tbody.innerHTML = rules.map(rule => `
+                <tr data-name="${rule.name.toLowerCase()}" data-type="${rule.rule_type.toLowerCase()}">
+                    <td>${rule.id}</td>
+                    <td><strong>${rule.name}</strong><br><small class="text-muted">${rule.description || '-'}</small></td>
+                    <td><span class="badge badge-layer badge-${rule.layer}">${rule.layer}</span></td>
+                    <td>${typeNames[rule.rule_type] || rule.rule_type}</td>
+                    <td class="rule-content" title="${rule.content}">${rule.content}</td>
+                    <td>${(rule.hit_count || 0).toLocaleString()}</td>
+                    <td style="white-space:nowrap;font-size:12px;">${rule.created_at}</td>
+                    <td>
+                        <label class="switch">
+                            <input type="checkbox" ${rule.enabled ? 'checked' : ''} onchange="toggleRule(${rule.id}, this)">
+                            <span class="slider"></span>
+                        </label>
+                    </td>
+                    <td>
+                        <button class="btn btn-sm btn-outline-primary" onclick="showDetail(${rule.id})">详情</button>
+                        <button class="btn btn-sm btn-outline-danger" onclick="deleteRule(${rule.id})">删除</button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function filterTable() {
+            const keyword = document.getElementById('filterSearch').value.toLowerCase();
+            const rows = document.querySelectorAll('#rulesBody tr');
+            rows.forEach(row => {
+                const name = row.dataset.name || '';
+                const type = row.dataset.type || '';
+                row.style.display = (!keyword || name.includes(keyword) || type.includes(keyword)) ? '' : 'none';
+            });
+        }
+
+        async function toggleRule(id, checkbox) {
+            try {
+                const res = await fetch('/api/rules/' + id + '/toggle', { method: 'POST' });
+                const data = await res.json();
+                if (data.code !== 200) {
+                    checkbox.checked = !checkbox.checked;
+                    alert(data.msg || '操作失败');
+                }
+            } catch (err) {
+                checkbox.checked = !checkbox.checked;
+                alert('网络错误');
+            }
+            loadRules();
+        }
+
+        async function deleteRule(id) {
+            if (!confirm('确定要删除此规则吗？此操作不可恢复。')) return;
+            try {
+                const res = await fetch('/api/rules/' + id, { method: 'DELETE' });
+                const data = await res.json();
+                if (data.code === 200) {
+                    loadRules();
+                } else {
+                    alert(data.msg || '删除失败');
+                }
+            } catch (err) {
+                alert('网络错误');
+            }
+        }
+
+        function showAddModal() {
+            document.getElementById('addForm').reset();
+            new bootstrap.Modal(document.getElementById('addModal')).show();
+        }
+
+        async function addRule() {
+            const name = document.getElementById('ruleName').value.trim();
+            const layer = document.getElementById('ruleLayer').value;
+            const ruleType = document.getElementById('ruleType').value;
+            const content = document.getElementById('ruleContent').value.trim();
+            const description = document.getElementById('ruleDesc').value.trim();
+
+            if (!name || !layer || !ruleType || !content) {
+                alert('请填写所有必填字段');
+                return;
+            }
+
+            try {
+                const res = await fetch('/api/rules', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ name, layer, rule_type: ruleType, content, description })
+                });
+                const data = await res.json();
+                if (data.code === 200) {
+                    bootstrap.Modal.getInstance(document.getElementById('addModal')).hide();
+                    loadRules();
+                } else {
+                    alert(data.msg || '添加失败');
+                }
+            } catch (err) {
+                alert('网络错误');
+            }
+        }
+
+        function showDetail(id) {
+            const rule = allRules.find(r => r.id === id);
+            if (!rule) return;
+            document.getElementById('detailBody').innerHTML = `
+                <div class="mb-2"><strong>规则ID:</strong> ${rule.id}</div>
+                <div class="mb-2"><strong>规则名称:</strong> ${rule.name}</div>
+                <div class="mb-2"><strong>生效层级:</strong> <span class="badge badge-layer badge-${rule.layer}">${rule.layer}</span></div>
+                <div class="mb-2"><strong>规则类型:</strong> ${rule.rule_type}</div>
+                <div class="mb-2"><strong>状态:</strong> ${rule.enabled ? '<span class="text-success">已启用</span>' : '<span class="text-secondary">已禁用</span>'}</div>
+                <div class="mb-2"><strong>命中次数:</strong> ${(rule.hit_count || 0).toLocaleString()}</div>
+                <div class="mb-2"><strong>创建时间:</strong> ${rule.created_at}</div>
+                <div class="mb-2"><strong>更新时间:</strong> ${rule.updated_at}</div>
+                <div class="mb-2"><strong>规则描述:</strong> ${rule.description || '-'}</div>
+                <div class="mb-2"><strong>规则内容:</strong></div>
+                <pre class="bg-light p-3 rounded" style="font-size:12px;white-space:pre-wrap;word-break:break-all;">${rule.content}</pre>
+            `;
+            new bootstrap.Modal(document.getElementById('detailModal')).show();
+        }
+
+        loadRules();
+    </script>
+</body>
+</html>

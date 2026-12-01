@@ -1,0 +1,9 @@
+望哨 Sentinel 2.0 已部署。
+
+访问地址（按需获取）：
+  kubectl get svc {{ include "wangsao.fullname" . }} -n {{ .Release.Namespace }}
+
+说明：
+  1. 默认使用 Coraza WAF + 应用双副本；
+  2. wangsao_coraza.conf 已内置基础虚拟补丁，生产建议再挂载 OWASP CRS；
+  3. 应用密钥请通过 Secret 注入，不要写进 values.yaml。

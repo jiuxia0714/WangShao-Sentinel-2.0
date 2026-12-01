@@ -1,0 +1,9 @@
+# upstream.conf
+# 望哨系统 L1 外域接入层 - 上游服务定义
+# 此文件由 docker-entrypoint.sh 根据 BACKEND_SERVICES 环境变量动态生成
+# 格式：BACKEND_SERVICES="name1:host1:port1,name2:host2:port2"
+
+# 默认占位：无后端时返回 503
+upstream default_backend {
+    server 127.0.0.1:1;
+}

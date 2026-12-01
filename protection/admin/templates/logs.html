@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>望哨 管控中心 - 攻击日志</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background: #f5f7fa; }
+        .navbar { background: linear-gradient(135deg, #1a237e, #283593); }
+        .navbar-brand { color: #fff !important; font-weight: 700; }
+        .nav-link { color: rgba(255,255,255,0.85) !important; }
+        .nav-link.active, .nav-link:hover { color: #fff !important; background: rgba(255,255,255,0.1); border-radius: 6px; }
+        .card { border: none; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+        .card-header { background: #fff; border-bottom: 1px solid #eee; font-weight: 600; }
+        .filter-bar { background: #fff; padding: 15px; border-radius: 10px; margin-bottom: 15px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+        .table th { background: #f8f9fa; font-weight: 600; font-size: 13px; white-space: nowrap; }
+        .table td { font-size: 13px; vertical-align: middle; }
+        .badge-layer { font-size: 11px; padding: 3px 8px; }
+        .badge-L1 { background: #e3f2fd; color: #1565c0; }
+        .badge-L2 { background: #fff3e0; color: #ef6c00; }
+        .badge-L3 { background: #fce4ec; color: #c2185b; }
+        .badge-severity-critical { background: #ffebee; color: #c62828; }
+        .badge-severity-high { background: #fff3e0; color: #e65100; }
+        .badge-severity-medium { background: #fffde7; color: #f9a825; }
+        .badge-severity-low { background: #e8f5e9; color: #2e7d32; }
+        .badge-action-blocked { background: #ffebee; color: #c62828; }
+        .badge-action-logged { background: #e3f2fd; color: #1565c0; }
+        .badge-action-challenged { background: #fff3e0; color: #ef6c00; }
+        .payload-cell { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: monospace; font-size: 12px; }
+        .pagination .page-link { padding: 6px 12px; font-size: 13px; }
+        .modal-body { max-height: 60vh; overflow-y: auto; }
+        .detail-label { color: #666; font-weight: 600; width: 100px; display: inline-block; }
+        /* 实时监控指示 */
+        .live-dot { width: 9px; height: 9px; border-radius: 50%; background: #2e7d32; display: inline-block; margin-right: 5px; }
+        .live-dot.on { animation: livePulse 1.4s infinite; }
+        .live-dot.off { background: #9e9e9e; animation: none; }
+        @keyframes livePulse { 0% { box-shadow: 0 0 0 0 rgba(46,125,50,.5);} 70% { box-shadow: 0 0 0 7px rgba(46,125,50,0);} 100% { box-shadow: 0 0 0 0 rgba(46,125,50,0);} }
+        #liveToggle { cursor: pointer; user-select: none; }
+        /* 新到攻击行高亮 */
+        tr.row-new { animation: rowFlash 2.2s ease-out; }
+        @keyframes rowFlash { 0% { background: #ffcdd2; } 100% { background: transparent; } }
+        /* 新攻击提醒 toast */
+        #attackToast { position: fixed; top: 70px; right: 24px; z-index: 1080; min-width: 260px; }
+        #attackToast .toast { border-left: 4px solid #c62828; }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark">
+        <div class="container-fluid">
+            <a class="navbar-brand" href="/">望哨 管控中心</a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav me-auto">
+                    <li class="nav-item"><a class="nav-link" href="/">态势总览</a></li>
+                    <li class="nav-item"><a class="nav-link active" href="/logs">攻击日志</a></li>
+                    <li class="nav-item"><a class="nav-link" href="/rules">规则管理</a></li>
+                    <li class="nav-item"><a class="nav-link" href="/status">系统状态</a></li>
+                    <li class="nav-item"><a class="nav-link" href="/history">历史记录</a></li>
+                </ul>
+                <ul class="navbar-nav">
+                    <li class="nav-item"><span class="nav-link">{{ username }}</span></li>
+                    <li class="nav-item"><a class="nav-link" href="/logout">退出</a></li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container-fluid p-4">
+        <!-- 筛选栏 -->
+        <div class="filter-bar">
+            <div class="row g-2 align-items-end">
+                <div class="col-md-2">
+                    <label class="form-label small">层级</label>
+                    <select class="form-select form-select-sm" id="filterLayer">
+                        <option value="">全部</option>
+                        <option value="L1">L1 外域接入层</option>
+                        <option value="L2">L2 核心业务层</option>
+                        <option value="L3">L3 数据禁区层</option>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small">攻击类型</label>
+                    <input type="text" class="form-control form-control-sm" id="filterType" placeholder="如: SQL注入">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small">开始时间</label>
+                    <input type="datetime-local" class="form-control form-control-sm" id="filterStart">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small">结束时间</label>
+                    <input type="datetime-local" class="form-control form-control-sm" id="filterEnd">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small">搜索源IP</label>
+                    <input type="text" class="form-control form-control-sm" id="filterSearch" placeholder="输入IP地址">
+                </div>
+                <div class="col-md-2 d-flex gap-2">
+                    <button class="btn btn-primary btn-sm flex-fill" onclick="loadLogs(1)">查询</button>
+                    <button class="btn btn-secondary btn-sm flex-fill" onclick="resetFilters()">重置</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 日志表格 -->
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span>攻击日志列表
+                    <span id="liveToggle" class="ms-2 small align-middle" title="开启后每5秒自动同步最新拦截">
+                        <span class="live-dot on" id="liveDot"></span><span id="liveText" class="text-success">实时同步中</span>
+                    </span>
+                </span>
+                <span class="text-muted small" id="totalCount">共 0 条</span>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>时间</th>
+                                <th>层级</th>
+                                <th>攻击类型</th>
+                                <th>严重程度</th>
+                                <th>源IP</th>
+                                <th>地域</th>
+                                <th>目标URL</th>
+                                <th>载荷</th>
+                                <th>处理结果</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="logsBody">
+                            <tr><td colspan="11" class="text-center text-muted py-4">加载中...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="card-footer d-flex justify-content-between align-items-center">
+                <div class="text-muted small" id="pageInfo">第 1 页</div>
+                <nav>
+                    <ul class="pagination pagination-sm mb-0" id="pagination"></ul>
+                </nav>
+            </div>
+        </div>
+    </div>
+
+    <!-- 详情弹窗 -->
+    <div class="modal fade" id="detailModal" tabindex="-1">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">攻击日志详情</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body" id="detailBody"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 新攻击实时提醒 -->
+    <div id="attackToast" class="toast align-items-center text-bg-light border" role="alert">
+        <div class="d-flex">
+            <div class="toast-body" id="attackToastBody"></div>
+            <button type="button" class="btn-close me-2 m-auto" data-bs-dismiss="toast"></button>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        let currentPage = 1;
+        const pageSize = 20;
+        let autoLive = true;        // 实时同步开关
+        let lastTotal = null;       // 上一次日志总数，用于发现新增
+        let maxSeenId = 0;          // 已展示过的最大日志ID，用于新行高亮
+        let toastInst = null;
+
+        function showAttackToast(html) {
+            const el = document.getElementById('attackToast');
+            document.getElementById('attackToastBody').innerHTML = html;
+            if (!toastInst) toastInst = new bootstrap.Toast(el, { delay: 4000 });
+            toastInst.show();
+        }
+
+        async function loadLogs(page = 1, silent = false) {
+            currentPage = page;
+            const params = new URLSearchParams({
+                page: page,
+                size: pageSize,
+                layer: document.getElementById('filterLayer').value,
+                attack_type: document.getElementById('filterType').value,
+                start_time: document.getElementById('filterStart').value,
+                end_time: document.getElementById('filterEnd').value,
+                search: document.getElementById('filterSearch').value
+            });
+
+            try {
+                const res = await fetch('/api/logs?' + params.toString());
+                const data = await res.json();
+                if (data.code !== 200) return;
+
+                const logs = data.data.list;
+                const total = data.data.total;
+                const totalPages = Math.ceil(total / pageSize);
+
+                document.getElementById('totalCount').textContent = `共 ${total} 条`;
+                document.getElementById('pageInfo').textContent = `第 ${page} / ${totalPages || 1} 页`;
+
+                // 新增检测：仅自动轮询(silent)时提示并高亮；首次/手动操作只建立基线
+                let added = 0;
+                if (silent && lastTotal !== null && total > lastTotal) {
+                    added = total - lastTotal;
+                    showAttackToast(`⚠ 检测到 <b class="text-danger">${added}</b> 条新的攻击拦截，已实时更新`);
+                }
+                lastTotal = total;
+                const prevMax = maxSeenId;
+                if (!silent) maxSeenId = 0;
+
+                const tbody = document.getElementById('logsBody');
+                if (logs.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="11" class="text-center text-muted py-4">暂无数据</td></tr>';
+                } else {
+                    tbody.innerHTML = logs.map(log => `
+                        <tr class="${silent && log.id > prevMax ? 'row-new' : ''}">
+                            <td>${log.id}</td>
+                            <td style="white-space:nowrap;">${log.timestamp}</td>
+                            <td><span class="badge badge-layer badge-${log.layer}">${log.layer}</span></td>
+                            <td>${log.attack_type}</td>
+                            <td><span class="badge badge-severity-${log.severity}">${log.severity}</span></td>
+                            <td style="font-family:monospace;font-size:12px;">${log.source_ip}</td>
+                            <td>${log.source_region || '-'}</td>
+                            <td style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${log.target_url||''}">${log.target_url || '-'}</td>
+                            <td class="payload-cell" title="${log.payload||''}">${log.payload || '-'}</td>
+                            <td><span class="badge badge-action-${log.action}">${log.action}</span></td>
+                            <td><button class="btn btn-sm btn-outline-primary" onclick="showDetail(${log.id})">详情</button></td>
+                        </tr>
+                    `).join('');
+                }
+
+                logs.forEach(l => { if (l.id > maxSeenId) maxSeenId = l.id; });
+                // 分页
+                renderPagination(page, totalPages);
+            } catch (err) {
+                console.error('加载日志失败:', err);
+            }
+        }
+
+        function renderPagination(current, total) {
+            const pag = document.getElementById('pagination');
+            if (total <= 1) { pag.innerHTML = ''; return; }
+
+            let html = `<li class="page-item ${current===1?'disabled':''}"><a class="page-link" onclick="loadLogs(${current-1})">上一页</a></li>`;
+
+            const start = Math.max(1, current - 2);
+            const end = Math.min(total, current + 2);
+            if (start > 1) html += `<li class="page-item"><a class="page-link" onclick="loadLogs(1)">1</a></li>`;
+            if (start > 2) html += `<li class="page-item disabled"><span class="page-link">...</span></li>`;
+
+            for (let i = start; i <= end; i++) {
+                html += `<li class="page-item ${i===current?'active':''}"><a class="page-link" onclick="loadLogs(${i})">${i}</a></li>`;
+            }
+
+            if (end < total - 1) html += `<li class="page-item disabled"><span class="page-link">...</span></li>`;
+            if (end < total) html += `<li class="page-item"><a class="page-link" onclick="loadLogs(${total})">${total}</a></li>`;
+
+            html += `<li class="page-item ${current===total?'disabled':''}"><a class="page-link" onclick="loadLogs(${current+1})">下一页</a></li>`;
+            pag.innerHTML = html;
+        }
+
+        async function showDetail(id) {
+            try {
+                const res = await fetch('/api/logs/' + id);
+                const data = await res.json();
+                if (data.code !== 200) return;
+                const log = data.data;
+
+                document.getElementById('detailBody').innerHTML = `
+                    <div class="mb-2"><span class="detail-label">ID:</span>${log.id}</div>
+                    <div class="mb-2"><span class="detail-label">时间:</span>${log.timestamp}</div>
+                    <div class="mb-2"><span class="detail-label">层级:</span><span class="badge badge-layer badge-${log.layer}">${log.layer}</span></div>
+                    <div class="mb-2"><span class="detail-label">攻击类型:</span>${log.attack_type}</div>
+                    <div class="mb-2"><span class="detail-label">严重程度:</span><span class="badge badge-severity-${log.severity}">${log.severity}</span></div>
+                    <div class="mb-2"><span class="detail-label">源IP:</span><span style="font-family:monospace;">${log.source_ip}</span></div>
+                    <div class="mb-2"><span class="detail-label">源地域:</span>${log.source_region || '-'}</div>
+                    <div class="mb-2"><span class="detail-label">目标URL:</span>${log.target_url || '-'}</div>
+                    <div class="mb-2"><span class="detail-label">攻击载荷:</span></div>
+                    <div class="alert alert-secondary p-2" style="font-family:monospace;font-size:12px;word-break:break-all;">${log.payload || '(无)'}</div>
+                    <div class="mb-2"><span class="detail-label">处理结果:</span><span class="badge badge-action-${log.action}">${log.action}</span></div>
+                    <div class="mb-2"><span class="detail-label">规则ID:</span>${log.rule_id || '-'}</div>
+                `;
+                new bootstrap.Modal(document.getElementById('detailModal')).show();
+            } catch (err) {
+                console.error('加载详情失败:', err);
+            }
+        }
+
+        function resetFilters() {
+            document.getElementById('filterLayer').value = '';
+            document.getElementById('filterType').value = '';
+            document.getElementById('filterStart').value = '';
+            document.getElementById('filterEnd').value = '';
+            document.getElementById('filterSearch').value = '';
+            loadLogs(1);
+        }
+
+        // 回车搜索
+        ['filterType','filterSearch'].forEach(id => {
+            document.getElementById(id).addEventListener('keypress', e => {
+                if (e.key === 'Enter') loadLogs(1);
+            });
+        });
+
+        // 是否处于默认视图（第1页且无筛选）——只有此时才自动刷新，避免打断用户翻页/筛选
+        function isDefaultView() {
+            return currentPage === 1
+                && !document.getElementById('filterLayer').value
+                && !document.getElementById('filterType').value
+                && !document.getElementById('filterStart').value
+                && !document.getElementById('filterEnd').value
+                && !document.getElementById('filterSearch').value;
+        }
+
+        // 实时同步开关（点击徽标可暂停/恢复）
+        document.getElementById('liveToggle').addEventListener('click', () => {
+            autoLive = !autoLive;
+            document.getElementById('liveDot').className = 'live-dot ' + (autoLive ? 'on' : 'off');
+            const t = document.getElementById('liveText');
+            t.textContent = autoLive ? '实时同步中' : '已暂停（点击恢复）';
+            t.className = autoLive ? 'text-success' : 'text-muted';
+        });
+
+        loadLogs(1);
+        // 每 5 秒自动同步最新拦截（默认视图下静默刷新第一页，新行高亮并弹出提醒）
+        setInterval(() => {
+            if (autoLive && isDefaultView() && !document.querySelector('#detailModal.show')) {
+                loadLogs(1, true);
+            }
+        }, 5000);
+    </script>
+</body>
+</html>

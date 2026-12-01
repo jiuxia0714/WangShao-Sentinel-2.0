@@ -1,0 +1,78 @@
+rules:
+  - id: wangsao-python-exec-eval
+    languages: [python]
+    severity: ERROR
+    message: 使用 eval/exec 执行动态代码，存在任意代码执行风险
+    metadata:
+      category: security
+      cwe: "CWE-95"
+    patterns:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: exec(...)
+
+  - id: wangsao-python-shell-true
+    languages: [python]
+    severity: ERROR
+    message: subprocess 使用 shell=True，拼接外部输入时存在命令注入风险
+    metadata:
+      category: security
+      cwe: "CWE-78"
+    pattern: subprocess.$FUNC(..., shell=True, ...)
+
+  - id: wangsao-python-flask-debug
+    languages: [python]
+    severity: WARNING
+    message: Flask 以 debug=True 启动，生产环境会暴露堆栈与调试器
+    metadata:
+      category: security
+    pattern: $APP.run(..., debug=True, ...)
+
+  - id: wangsao-js-eval
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: 使用 eval 执行动态代码，存在代码注入风险
+    metadata:
+      category: security
+      cwe: "CWE-95"
+    pattern: eval(...)
+
+  - id: wangsao-js-child-process-exec
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: child_process.exec 拼接外部输入存在命令注入风险，建议改用 execFile
+    metadata:
+      category: security
+      cwe: "CWE-78"
+    patterns:
+      - pattern: $CP.exec(...)
+
+  - id: wangsao-php-command-exec
+    languages: [php]
+    severity: ERROR
+    message: 直接执行系统命令，存在命令注入风险
+    metadata:
+      category: security
+      cwe: "CWE-78"
+    pattern-either:
+      - pattern: system(...)
+      - pattern: shell_exec(...)
+      - pattern: passthru(...)
+
+  - id: wangsao-go-exec-command
+    languages: [go]
+    severity: WARNING
+    message: 使用 exec.Command 执行外部命令，请确保参数不可被用户控制
+    metadata:
+      category: security
+      cwe: "CWE-78"
+    pattern: exec.Command(...)
+
+  - id: wangsao-java-runtime-exec
+    languages: [java]
+    severity: ERROR
+    message: Runtime.exec 执行系统命令，存在命令注入风险
+    metadata:
+      category: security
+      cwe: "CWE-78"
+    pattern: Runtime.getRuntime().exec(...)

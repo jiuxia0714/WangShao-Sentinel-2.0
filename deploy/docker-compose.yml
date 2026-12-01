@@ -1,0 +1,195 @@
+# ============================================================
+# 望哨 Sentinel 2.0 · 单机生产编排
+# 用法：
+#   cp .env.example .env   # 修改其中所有口令
+#   docker compose up -d
+# ============================================================
+name: wangsao-sentinel
+
+networks:
+  front:
+    driver: bridge
+  middle:
+    driver: bridge
+    internal: true
+  back:
+    driver: bridge
+    internal: true
+
+volumes:
+  l3-mysql:
+  l3-proxysql:
+  app-data:
+  prometheus-data:
+  grafana-data:
+
+services:
+  # ---------- L1 · WAF 网关（OWASP Coraza） ----------
+  waf:
+    image: ghcr.io/corazawaf/coraza-caddy:latest
+    container_name: wangsao-waf
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      WANGSAO_UPSTREAM: app:8000
+    volumes:
+      - ./waf/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../protection/L1/coraza/wangsao_coraza.conf:/etc/coraza/wangsao_coraza.conf:ro
+      - ./crs:/etc/coraza/crs:ro
+    networks:
+      - front
+      - middle
+    depends_on:
+      app:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options: { max-size: "100m", max-file: "5" }
+
+  # ---------- L2 · 业务沙箱 ----------
+  app:
+    build:
+      context: ../protection/L2
+    container_name: wangsao-app
+    restart: unless-stopped
+    environment:
+      APP_START_CMD: ${APP_START_CMD:-python3 app.py}
+      APP_WORKDIR: /app
+      BUSINESS_PORTS: "8000"
+      ENABLE_IPTABLES: "false"
+      ENABLE_AUDIT: "true"
+      ENABLE_SHELL_GUARD: "true"
+      L3_DB_PROXY_HOST: l3
+      L3_DB_PROXY_PORT: "6033"
+      L3_DB_USER: ${L3_DB_USER:?请在 .env 设置}
+      L3_DB_PASSWORD: ${L3_DB_PASSWORD:?请在 .env 设置}
+      L3_DB_NAME: ${L3_DB_NAME:-business_db}
+      APP_SECRET_KEY: ${APP_SECRET_KEY:?请在 .env 设置}
+    volumes:
+      - ${APP_PATH:-./app}:/app:ro
+      - app-data:/data
+    networks:
+      - middle
+      - back
+    depends_on:
+      l3:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_add:
+      - NET_ADMIN
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:rw,size=64m,mode=1777
+
+  # ---------- L3 · 数据禁区 ----------
+  l3:
+    build:
+      context: ../protection/L3
+    container_name: wangsao-l3
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env 设置}
+      MYSQL_DATABASE: ${L3_DB_NAME:-business_db}
+      MYSQL_USER: ${L3_DB_USER:?请在 .env 设置}
+      MYSQL_PASSWORD: ${L3_DB_PASSWORD:?请在 .env 设置}
+      PROXYSQL_ADMIN_PASSWORD: ${PROXYSQL_ADMIN_PASSWORD:?请在 .env 设置}
+      RATE_LIMIT_PER_MINUTE: "100"
+      MAX_RESULT_ROWS: "1000"
+      BULK_EXPORT_THRESHOLD: "5000"
+      TZ: Asia/Shanghai
+    volumes:
+      - l3-mysql:/var/lib/mysql
+      - l3-proxysql:/var/lib/proxysql
+    networks:
+      - back
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -P 3306 -u root --silent || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+      - SYS_PTRACE
+
+  # ---------- 管控中心 ----------
+  console:
+    build:
+      context: ../protection/admin
+    container_name: wangsao-console
+    restart: unless-stopped
+    environment:
+      WANGSAO_CONSOLE_SECRET: ${CONSOLE_SECRET:?请在 .env 设置}
+      WANGSAO_ADMIN_PASSWORD: ${CONSOLE_ADMIN_PASSWORD:?请在 .env 设置}
+    ports:
+      - "127.0.0.1:5000:5000"
+    networks:
+      - middle
+    depends_on:
+      - l3
+    logging:
+      driver: json-file
+      options: { max-size: "50m", max-file: "3" }
+
+  # ---------- 监控 ----------
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: wangsao-prometheus
+    restart: unless-stopped
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    networks:
+      - middle
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    container_name: wangsao-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?请在 .env 设置}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks:
+      - middle
+    depends_on:
+      - prometheus
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    container_name: wangsao-cadvisor
+    restart: unless-stopped
+    privileged: true
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    networks:
+      - middle
+

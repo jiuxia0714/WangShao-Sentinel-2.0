@@ -1,0 +1,44 @@
+# 望哨 Sentinel 2.0 Helm values
+replicaCount:
+  waf: 2
+  app: 2
+
+image:
+  waf:
+    repository: ghcr.io/corazawaf/coraza-caddy
+    tag: latest
+    pullPolicy: IfNotPresent
+  app:
+    repository: wangsao/l2-sandbox
+    tag: "2.0.0"
+    pullPolicy: IfNotPresent
+
+service:
+  type: LoadBalancer
+  port: 80
+
+upstream: "127.0.0.1:8000"
+
+resources:
+  waf:
+    requests: { cpu: "200m", memory: "256Mi" }
+    limits: { cpu: "1", memory: "512Mi" }
+  app:
+    requests: { cpu: "200m", memory: "256Mi" }
+    limits: { cpu: "2", memory: "1Gi" }
+
+app:
+  startCommand: "python3 app.py"
+  env: []
+  # - name: APP_SECRET_KEY
+  #   valueFrom:
+  #     secretKeyRef: { name: wangsao-app, key: secret-key }
+
+waf:
+  # 由 Secret 提供，避免写入 values
+  existingSecret: ""
+  crsConfigMap: ""
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

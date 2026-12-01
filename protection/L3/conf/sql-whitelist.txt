@@ -1,0 +1,44 @@
+# sql-whitelist.txt
+# 望哨系统 L3 数据禁区层 - SQL 白名单
+# 仅允许预设的业务SQL执行（WHITELIST_MODE=true 时生效）
+# 每行一条SQL正则表达式，匹配到的SQL允许执行
+# 未匹配的SQL将被拒绝
+
+# ===== 用户查询 =====
+^SELECT\s+id,\s*username,\s*real_name,\s*phone,\s*email\s+FROM\s+users\s+WHERE\s+id\s*=\s*\d+\s*LIMIT\s+1$
+^SELECT\s+id,\s*username,\s*real_name,\s*phone,\s*email\s+FROM\s+users\s+WHERE\s+username\s*=\s*'[^']+'\s+LIMIT\s+1$
+^SELECT\s+id,\s*username,\s*real_name,\s*phone,\s*email\s+FROM\s+users\s+WHERE\s+phone\s*=\s*'[^']+'\s+LIMIT\s+1$
+^SELECT\s+id,\s*username,\s*real_name,\s*phone,\s*email\s+FROM\s+users\s+WHERE\s+status\s*=\s*\d+\s+LIMIT\s+\d+$
+^SELECT\s+COUNT\s*\(\s*\*\s*\)\s+FROM\s+users\s+WHERE\s+status\s*=\s*\d+$
+
+# ===== 用户写入 =====
+^INSERT\s+INTO\s+users\s+\(username,\s*password_hash,\s*real_name,\s*phone,\s*email,\s*status\)\s+VALUES\s+\([^)]+\)$
+^UPDATE\s+users\s+SET\s+real_name\s*=\s*'[^']*'\s*,\s*phone\s*=\s*'[^']*'\s*,\s*email\s*=\s*'[^']*'\s+WHERE\s+id\s*=\s*\d+$
+^UPDATE\s+users\s+SET\s+status\s*=\s*\d+\s+WHERE\s+id\s*=\s*\d+$
+^UPDATE\s+users\s+SET\s+password_hash\s*=\s*'[^']+'\s+WHERE\s+id\s*=\s*\d+\s+AND\s+username\s*=\s*'[^']+'$
+
+# ===== 订单查询 =====
+^SELECT\s+id,\s*order_no,\s*user_id,\s*amount,\s*status,\s*created_at\s+FROM\s+orders\s+WHERE\s+user_id\s*=\s*\d+\s+ORDER\s+BY\s+created_at\s+DESC\s+LIMIT\s+\d+$
+^SELECT\s+id,\s*order_no,\s*user_id,\s*amount,\s*status,\s*created_at\s+FROM\s+orders\s+WHERE\s+order_no\s*=\s*'[^']+'\s+LIMIT\s+1$
+^SELECT\s+id,\s*order_no,\s*user_id,\s*amount,\s*status,\s*created_at\s+FROM\s+orders\s+WHERE\s+status\s*=\s*\d+\s+AND\s+created_at\s+>=?\s*'[^']+'\s+LIMIT\s+\d+$
+^SELECT\s+COUNT\s*\(\s*\*\s*\)\s+FROM\s+orders\s+WHERE\s+user_id\s*=\s*\d+$
+^SELECT\s+SUM\s*\(\s*amount\s*\)\s+FROM\s+orders\s+WHERE\s+user_id\s*=\s*\d+\s+AND\s+status\s*=\s*\d+$
+
+# ===== 订单写入 =====
+^INSERT\s+INTO\s+orders\s+\(order_no,\s*user_id,\s*amount,\s*status\)\s+VALUES\s+\([^)]+\)$
+^UPDATE\s+orders\s+SET\s+status\s*=\s*\d+\s+WHERE\s+id\s*=\s*\d+\s+AND\s+user_id\s*=\s*\d+$
+
+# ===== 统计查询 =====
+^SELECT\s+DATE\s*\(\s*created_at\s*\)\s+AS\s+date,\s+COUNT\s*\(\s*\*\s*\)\s+AS\s+count\s+FROM\s+orders\s+WHERE\s+created_at\s+>=?\s*'[^']+'\s+GROUP\s+BY\s+DATE\s*\(\s*created_at\s*\)\s+LIMIT\s+\d+$
+^SELECT\s+status,\s+COUNT\s*\(\s*\*\s*\)\s+AS\s+count\s+FROM\s+orders\s+GROUP\s+BY\s+status$
+
+# ===== 健康检查 =====
+^SELECT\s+1$
+^SELECT\s+VERSION\s*\(\s*\)$
+^SELECT\s+DATABASE\s*\(\s*\)$
+^SHOW\s+TABLES$
+^DESCRIBE\s+\w+$
+
+# ===== 分页查询（限制最大偏移）=====
+^SELECT\s+.*\s+FROM\s+\w+\s+WHERE\s+.*\s+ORDER\s+BY\s+.*\s+LIMIT\s+\d+\s*,\s*\d+$
+^SELECT\s+.*\s+FROM\s+\w+\s+WHERE\s+.*\s+LIMIT\s+\d+\s+OFFSET\s+\d+$

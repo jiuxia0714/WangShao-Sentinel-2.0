@@ -1,0 +1,586 @@
+# proxysql.cnf
+# 望哨 L3 Data Forbidden Zone - ProxySQL main configuration
+# Access control / SQL injection block / dangerous SQL block / data masking / audit / circuit breaker
+# Validated against ProxySQL 2.5.5 variable whitelist.
+
+datadir="/var/lib/proxysql"
+errorlog="/var/lib/proxysql/proxysql.log"
+restart_on_missing_user=true
+restart_on_different_version=true
+
+# ============================================================================
+# Admin variables (only variables that exist in ProxySQL 2.5.5)
+# ============================================================================
+admin_variables=
+{
+    # ProxySQL requires the first (read-write) admin credential username to be "admin"
+    admin_credentials="admin:Blueshield@Admin2024;radmin:radmin"
+    # Admin interface bound to loopback only: administration is local-only,
+    # so L1/L2 must never reach 6032 (defense in depth).
+    mysql_ifaces="127.0.0.1:6032"
+    stats_credentials="stats:stats"
+    refresh_interval=2000
+    # REST API not used: disable to remove the 0.0.0.0:6080 attack surface.
+    restapi_enabled=false
+    restapi_port=6080
+    web_enabled=false
+    hash_passwords=false
+    cluster_username=""
+    cluster_password=""
+    cluster_check_interval_ms=1000
+}
+
+# ============================================================================
+# MySQL variables (only variables that exist in ProxySQL 2.5.5)
+# ============================================================================
+mysql_variables=
+{
+    threads=4
+    max_connections=2048
+    max_transaction_time=30000
+    interfaces="0.0.0.0:6033"
+    default_schema="business_db"
+    stacksize=1048576
+    server_version="8.0.35-WangShao-L3"
+    connect_timeout_server=10000
+    connect_timeout_server_max=10000
+    monitor_username="blueshield_monitor"
+    monitor_password="Blueshield@Monitor2024"
+    monitor_history=600000
+    monitor_connect_interval=60000
+    monitor_ping_interval=10000
+    monitor_read_only_interval=1500
+    monitor_replication_lag_interval=10000
+    monitor_galera_healthcheck_interval=1000
+    monitor_galera_healthcheck_timeout=800
+    monitor_galera_healthcheck_max_timeout_count=3
+    ping_timeout_server=200
+    ping_interval_server_msec=10000
+    commands_stats=true
+    sessions_sort=true
+    query_retries_on_failure=2
+    have_ssl=false
+    long_query_time=1000
+    mysql-query_digests=true
+    mysql-query_digests_lowercase=false
+    mysql-query_digests_replace_null=false
+    mysql-query_digests_normalize_digest_text=false
+    mysql-query_digests_max_digest_length=2048
+    mysql-query_digests_no_digits=false
+    mysql-query_digests_keep_comment=false
+    mysql-query_digests_max_query_length=65535
+}
+
+# ============================================================================
+# MySQL users (fine-grained access control)
+# ============================================================================
+mysql_users:
+(
+    {
+        username="blueshield_app"
+        password="Blueshield@App2024"
+        default_hostgroup=10
+        default_schema="business_db"
+        active=1
+        max_connections=100
+        transaction_persistent=1
+        fast_forward=0
+        comment="望哨 L2 business application account - read-only by default"
+    },
+    {
+        username="blueshield_readonly"
+        password="Blueshield@ReadOnly2024"
+        default_hostgroup=10
+        default_schema="business_db"
+        active=1
+        max_connections=50
+        transaction_persistent=1
+        fast_forward=0
+        comment="望哨 read-only account for reporting"
+    },
+    {
+        username="blueshield_admin"
+        password="Blueshield@Admin2024"
+        default_hostgroup=10
+        default_schema="mysql"
+        active=1
+        max_connections=10
+        transaction_persistent=1
+        fast_forward=0
+        comment="望哨 admin account - local only"
+    },
+    {
+        username="blueshield_monitor"
+        password="Blueshield@Monitor2024"
+        default_hostgroup=10
+        default_schema="sys"
+        active=1
+        max_connections=5
+        transaction_persistent=0
+        fast_forward=1
+        comment="望哨 monitoring account"
+    }
+)
+
+# ============================================================================
+# MySQL backend servers
+# ============================================================================
+mysql_servers:
+(
+    {
+        address="127.0.0.1"
+        port=3306
+        hostgroup=10
+        status="ONLINE"
+        weight=100
+        compression=0
+        max_connections=500
+        max_replication_lag=0
+        use_ssl=0
+        max_latency_ms=0
+        comment="Local MySQL 8.0 backend"
+    }
+)
+
+# ============================================================================
+# MySQL replication hostgroups
+# ============================================================================
+mysql_replication_hostgroups:
+(
+    {
+        writer_hostgroup=10
+        reader_hostgroup=20
+        check_type="read_only"
+        comment="Single node replication group"
+    }
+)
+
+# ============================================================================
+# MySQL query rules (core security policy)
+# Rules are evaluated by rule_id order; apply=1 stops further matching.
+# ============================================================================
+mysql_query_rules:
+(
+    # ===== Rules 1-99: high-risk SQL blocked outright =====
+    {
+        rule_id=1
+        active=1
+        username="blueshield_app"
+        match_pattern="(?i)\bDROP\s+(DATABASE|SCHEMA|TABLE|VIEW|INDEX|PROCEDURE|FUNCTION|TRIGGER|EVENT|USER|ROLE|SERVER|TABLESPACE)\b"
+        error_msg="望哨 Security: DROP operation is forbidden for business account"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="Forbid DROP operations"
+    },
+    {
+        rule_id=2
+        active=1
+        username="blueshield_app"
+        match_pattern="(?i)\bTRUNCATE\s+(TABLE\s+)?`?\w+`?"
+        error_msg="望哨 Security: TRUNCATE operation is forbidden for business account"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="Forbid TRUNCATE operations"
+    },
+    {
+        rule_id=3
+        active=1
+        username="blueshield_app"
+        match_pattern="(?i)\bALTER\s+(DATABASE|SCHEMA|TABLE|VIEW|PROCEDURE|FUNCTION|TRIGGER|EVENT|USER|ROLE|SERVER|TABLESPACE|INSTANCE)\b"
+        error_msg="望哨 Security: ALTER operation is forbidden for business account"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="Forbid ALTER operations"
+    },
+    {
+        rule_id=4
+        active=1
+        username="blueshield_app"
+        match_pattern="(?i)\bCREATE\s+(DATABASE|SCHEMA|TABLE|VIEW|INDEX|PROCEDURE|FUNCTION|TRIGGER|EVENT|USER|ROLE|SERVER|TABLESPACE)\b"
+        error_msg="望哨 Security: CREATE operation is forbidden for business account (except TEMPORARY TABLE)"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="Forbid CREATE operations"
+    },
+    {
+        rule_id=5
+        active=1
+        username="blueshield_app"
+        match_pattern="(?i)\b(GRANT|REVOKE)\b"
+        error_msg="望哨 Security: GRANT/REVOKE operation is forbidden"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="Forbid GRANT/REVOKE operations"
+    },
+    {
+        rule_id=6
+        active=1
+        username="blueshield_app"
+        match_pattern="(?i)\b(LOCK|UNLOCK)\s+TABLES?\b"
+        error_msg="望哨 Security: LOCK/UNLOCK TABLES is forbidden"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="Forbid LOCK/UNLOCK TABLES"
+    },
+    {
+        rule_id=7
+        active=1
+        username="blueshield_app"
+        match_pattern="(?i)\b(FLUSH|RESET)\s+(HOSTS|LOGS|PRIVILEGES|STATUS|TABLES|QUERY CACHE|MASTER|SLAVE)\b"
+        error_msg="望哨 Security: FLUSH/RESET operation is forbidden"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="Forbid FLUSH/RESET operations"
+    },
+    {
+        rule_id=8
+        active=1
+        username="blueshield_app"
+        match_pattern="(?i)\b(SHUTDOWN|KILL)\b"
+        error_msg="望哨 Security: SHUTDOWN/KILL operation is forbidden"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="Forbid SHUTDOWN/KILL operations"
+    },
+    {
+        rule_id=9
+        active=1
+        username="blueshield_app"
+        match_pattern="(?i)\b(LOAD\s+DATA\s+INFILE|SELECT\s+.*\s+INTO\s+(OUTFILE|DUMPFILE))\b"
+        error_msg="望哨 Security: Bulk data export/import is forbidden (data exfiltration protection)"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="Forbid bulk data export/import - anti data exfiltration"
+    },
+    {
+        rule_id=10
+        active=1
+        username="blueshield_app"
+        match_pattern=";\s*(SELECT|INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|EXEC|EXECUTE|UNION)"
+        error_msg="望哨 Security: Multi-statement execution is forbidden (SQL injection protection)"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="Forbid multi-statement execution"
+    },
+
+    # ===== Rules 100-199: SQL injection detection =====
+    {
+        rule_id=100
+        active=1
+        match_pattern="(?i)\bUNION\s+(ALL\s+)?SELECT\b"
+        error_msg="望哨 Security: SQL injection detected (UNION SELECT)"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="SQL injection: UNION SELECT"
+    },
+    {
+        rule_id=101
+        active=1
+        match_pattern="(?i)(\bor\b|\band\b)\s+'?\d+'?\s*=\s*'?\d+'?"
+        error_msg="望哨 Security: SQL injection detected (tautology)"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="SQL injection: tautology (1=1)"
+    },
+    {
+        rule_id=102
+        active=1
+        match_pattern="(?i)(--\s|#\s|/\*.*\*/).*(SELECT|INSERT|UPDATE|DELETE|DROP|UNION|EXEC)"
+        error_msg="望哨 Security: SQL injection detected (comment bypass)"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="SQL injection: comment sequence bypass"
+    },
+    {
+        rule_id=103
+        active=1
+        match_pattern=";\s*(DROP|ALTER|CREATE|TRUNCATE|DELETE|UPDATE|INSERT)\b"
+        error_msg="望哨 Security: SQL injection detected (stacked query)"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="SQL injection: stacked query"
+    },
+    {
+        rule_id=104
+        active=1
+        match_pattern="(?i)\b(SLEEP\s*\(|BENCHMARK\s*\(|WAITFOR\s+DELAY|PG_SLEEP\s*\()"
+        error_msg="望哨 Security: SQL injection detected (time-based blind)"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="SQL injection: time-based blind (SLEEP/BENCHMARK)"
+    },
+    {
+        rule_id=105
+        active=1
+        match_pattern="(?i)\b(EXTRACTVALUE\s*\(|UPDATEXML\s*\(|CONVERT\s*\(.*USING|CAST\s*\(.*AS\s+(CHAR|VARCHAR|SIGNED|UNSIGNED))"
+        error_msg="望哨 Security: SQL injection detected (error-based)"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="SQL injection: error-based (EXTRACTVALUE/UPDATEXML)"
+    },
+    {
+        rule_id=106
+        active=1
+        match_pattern="(?i)\b(IF\s*\(.*THEN|CASE\s+WHEN.*THEN|ELT\s*\(|FIELD\s*\()"
+        error_msg="望哨 Security: SQL injection detected (boolean-based blind)"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="SQL injection: boolean-based blind"
+    },
+    {
+        rule_id=107
+        active=1
+        match_pattern="(?i)\b(INFORMATION_SCHEMA|MYSQL\.USER|@@VERSION|@@DATADIR|@@BASEDIR|@@HOSTNAME|@@LOG_BIN|SYS\.SCHEMA|PERFORMANCE_SCHEMA)"
+        error_msg="望哨 Security: SQL injection detected (information gathering)"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="SQL injection: information gathering (INFORMATION_SCHEMA/VERSION)"
+    },
+    {
+        rule_id=108
+        active=1
+        match_pattern="(?i)\b(SYSTEM\s*\(|EXEC\s*\(|xp_cmdshell|sp_executesql|INTO\s+DUMPFILE|LOAD_FILE\s*\()"
+        error_msg="望哨 Security: SQL injection detected (command execution)"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="SQL injection: command execution (xp_cmdshell/LOAD_FILE)"
+    },
+    {
+        rule_id=109
+        active=1
+        match_pattern="(?i)(0x[0-9a-f]{8,}|CHAR\s*\(\d+.*\)|CONCAT\s*\(0x|UNHEX\s*\()"
+        error_msg="望哨 Security: SQL injection detected (hex/char encoding bypass)"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="SQL injection: hex/char encoding bypass"
+    },
+
+    # ===== Rules 200-299: full-table query / bulk export block =====
+    {
+        rule_id=200
+        active=1
+        username="blueshield_app"
+        match_pattern="(?i)^SELECT\s+\*\s+FROM\s+`?\w+`?\s*((LIMIT|ORDER\s+BY|GROUP\s+BY).*)?;?\s*$"
+        error_msg="望哨 Security: Full table SELECT * without WHERE is forbidden (use WHERE clause)"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="Forbid bare SELECT * FROM table without WHERE (RE2-safe, no negate/lookahead)"
+    },
+    {
+        rule_id=201
+        active=0
+        username="blueshield_app"
+        match_pattern="(?i)^SELECT\s+.*\s+FROM\s+"
+        error_msg="望哨 Security: SELECT without LIMIT is forbidden (max 1000 rows)"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="DISABLED by default: forcing LIMIT is too strict for business; enable via admin if needed"
+    },
+    {
+        rule_id=202
+        active=1
+        username="blueshield_app"
+        match_pattern="(?i)\bLIMIT\s+(\d{4,}|100[1-9]|10[1-9]\d)"
+        error_msg="望哨 Security: SELECT LIMIT exceeds maximum allowed rows (1000)"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="Forbid LIMIT > 1000 rows"
+    },
+    {
+        rule_id=203
+        active=1
+        username="blueshield_app"
+        match_pattern="(?i)\bOFFSET\s+(\d{5,}|1000[1-9]|100[1-9]\d|10[1-9]\d{2})"
+        error_msg="望哨 Security: OFFSET pagination too deep, possible full table enumeration"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="Forbid deep OFFSET pagination (anti full table enumeration)"
+    },
+    {
+        rule_id=204
+        active=1
+        username="blueshield_app"
+        match_pattern="(?i)^SELECT\s+COUNT\s*\(\s*\*\s*\)\s+FROM\s+`?\w+`?\s*$"
+        error_msg="望哨 Security: COUNT(*) without WHERE is forbidden"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="Forbid COUNT(*) without WHERE"
+    },
+
+    # ===== Rules 300-399: data masking =====
+    # DISABLED: SQL-rewrite masking conflicts with the DB-level masked VIEW users_masked.
+    # blueshield_app has no privilege on the raw `users` table (ERROR 1142) and can only
+    # read the already-masked view users_masked; rewriting the statement here either
+    # empties the result (rule 300 -> WHERE 1=0) or drops the other columns (301-305).
+    # Masking is therefore enforced by least-privilege + users_masked view, not by regex rewrite.
+    {
+        rule_id=300
+        active=0
+        match_pattern="(?i)\b(password|passwd|pwd|secret|token|api_key|apikey|private_key)\b"
+        replace_pattern="SELECT /* 望哨 masked */ * FROM (SELECT * FROM information_schema.tables WHERE 1=0) AS _blueshield_masked"
+        destination_hostgroup=10
+        apply=0
+        log=1
+        comment="DISABLED: conflicts with users_masked view (empties result)"
+    },
+    {
+        rule_id=301
+        active=0
+        match_pattern="(?i)SELECT\s+(.*?)\b(phone|mobile|tel|telephone|cellphone)\b(.*?)\s+FROM"
+        replace_pattern="SELECT /* 望哨 masked phone */ CONCAT(LEFT(phone,3),'****',RIGHT(phone,4)) AS phone FROM"
+        destination_hostgroup=10
+        apply=0
+        log=0
+        comment="DISABLED: masking handled by users_masked view"
+    },
+    {
+        rule_id=302
+        active=0
+        match_pattern="(?i)SELECT\s+(.*?)\b(id_card|idcard|identity_card|id_no|idno|cert_no|certno)\b(.*?)\s+FROM"
+        replace_pattern="SELECT /* 望哨 masked id_card */ CONCAT(LEFT(id_card,4),'********',RIGHT(id_card,4)) AS id_card FROM"
+        destination_hostgroup=10
+        apply=0
+        log=0
+        comment="DISABLED: masking handled by users_masked view"
+    },
+    {
+        rule_id=303
+        active=0
+        match_pattern="(?i)SELECT\s+(.*?)\b(bank_card|bankcard|card_no|cardno|credit_card|cc_no|account_no|acct_no)\b(.*?)\s+FROM"
+        replace_pattern="SELECT /* 望哨 masked bank_card */ CONCAT(LEFT(bank_card,4),'********',RIGHT(bank_card,4)) AS bank_card FROM"
+        destination_hostgroup=10
+        apply=0
+        log=0
+        comment="DISABLED: masking handled by users_masked view"
+    },
+    {
+        rule_id=304
+        active=0
+        match_pattern="(?i)SELECT\s+(.*?)\b(email|e_mail|mail|email_address)\b(.*?)\s+FROM"
+        replace_pattern="SELECT /* 望哨 masked email */ CONCAT(LEFT(email,2),'***',SUBSTRING(email,LOCATE('@',email))) AS email FROM"
+        destination_hostgroup=10
+        apply=0
+        log=0
+        comment="DISABLED: masking handled by users_masked view"
+    },
+    {
+        rule_id=305
+        active=0
+        match_pattern="(?i)SELECT\s+(.*?)\b(real_name|realname|full_name|fullname|username|user_name|name)\b(.*?)\s+FROM"
+        replace_pattern="SELECT /* 望哨 masked name */ CONCAT(LEFT(real_name,1),'*') AS real_name FROM"
+        destination_hostgroup=10
+        apply=0
+        log=0
+        comment="DISABLED: masking handled by users_masked view"
+    },
+
+    # ===== Rules 400-499: audit (log all SQL) =====
+    {
+        rule_id=400
+        active=1
+        username="blueshield_app"
+        match_pattern=".*"
+        destination_hostgroup=10
+        apply=0
+        log=1
+        comment="Audit: log all queries from business account"
+    },
+    {
+        rule_id=401
+        active=1
+        username="blueshield_app"
+        match_pattern="(?i)^(INSERT|UPDATE|DELETE|REPLACE)\b"
+        destination_hostgroup=10
+        apply=0
+        log=1
+        comment="Audit: log write operations with high risk flag"
+    },
+
+    # ===== Rules 900-999: whitelist (disabled by default) =====
+    {
+        rule_id=900
+        active=0
+        username="blueshield_app"
+        match_pattern=".*"
+        error_msg="望哨 Security: SQL not in whitelist, execution denied"
+        destination_hostgroup=10
+        apply=1
+        log=1
+        comment="Whitelist enforcement - deny all non-whitelisted SQL (disabled by default)"
+    },
+
+    # ===== Rule 1000: default forward (fallback) =====
+    {
+        rule_id=1000
+        active=1
+        match_pattern=".*"
+        destination_hostgroup=10
+        apply=1
+        log=0
+        comment="Default forward rule"
+    }
+)
+
+# ============================================================================
+# Scheduler (rate limit / circuit breaker / audit flush)
+# ============================================================================
+scheduler:
+(
+    {
+        id=1
+        active=1
+        interval_ms=60000
+        filename="/usr/local/bin/fuse-monitor.sh"
+        arg1="--check-rate-limit"
+        comment="Check per-account query rate limit (100/min)"
+    },
+    {
+        id=2
+        active=0
+        interval_ms=30000
+        filename="/usr/local/bin/audit-logger.sh"
+        arg1="--flush-audit-log"
+        comment="Disabled: tail -F is already realtime; periodic flush spawned leaked processes"
+    },
+    {
+        id=3
+        active=1
+        interval_ms=60000
+        filename="/usr/local/bin/fuse-monitor.sh"
+        arg1="--check-large-result"
+        comment="Check queries returning >1000 rows"
+    },
+    {
+        id=4
+        active=1
+        interval_ms=300000
+        filename="/usr/local/bin/fuse-monitor.sh"
+        arg1="--check-data-exfiltration"
+        comment="Detect bulk data export / data exfiltration"
+    }
+)

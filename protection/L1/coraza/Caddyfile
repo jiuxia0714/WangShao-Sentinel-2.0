@@ -1,0 +1,31 @@
+# 望哨 Sentinel 2.0 · L1 Coraza WAF 节点
+# 镜像：ghcr.io/corazawaf/coraza-caddy:latest
+{
+	order coraza_waf first
+	admin off
+}
+
+:80 {
+	coraza_waf {
+		directives `
+			Include /etc/coraza/wangsao_coraza.conf
+			Include /etc/coraza/crs/crs-setup.conf
+			Include /etc/coraza/crs/rules/*.conf
+		`
+	}
+
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "geolocation=(), microphone=(), camera=()"
+		-Server
+	}
+
+	# 健康检查不经过 WAF
+	handle /health {
+		respond "OK" 200
+	}
+
+	reverse_proxy {$WANGSAO_UPSTREAM:app:8000}
+}

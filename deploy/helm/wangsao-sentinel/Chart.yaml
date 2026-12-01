@@ -1,0 +1,13 @@
+apiVersion: v2
+name: wangsao-sentinel
+description: 望哨 Sentinel 2.0 · 三层纵深 Web 安全防护（Coraza WAF + 应用沙箱 + 数据禁区）
+type: application
+version: 2.0.0
+appVersion: "2.0.0"
+keywords:
+  - waf
+  - security
+  - coraza
+  - owasp
+maintainers:
+  - name: WangShao Sentinel

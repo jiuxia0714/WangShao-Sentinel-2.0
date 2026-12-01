@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>望哨 Sentinel 2.0 · 自动加固工具</title>
+<style>
+:root{
+  --bg1:#0c1130; --bg2:#16205a; --accent:#4f7cff; --accent2:#38e1c8;
+  --card:rgba(255,255,255,.055); --line:rgba(255,255,255,.12);
+  --txt:#e8ecff; --mut:#9aa3c7;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;
+  color:var(--txt); min-height:100vh;
+  background:
+    radial-gradient(1100px 500px at 85% -10%,rgba(56,225,200,.16),transparent 60%),
+    radial-gradient(900px 600px at -10% 110%,rgba(79,124,255,.22),transparent 60%),
+    linear-gradient(160deg,var(--bg1),var(--bg2));
+  padding:32px 40px 40px;
+}
+.wrap{max-width:1120px;margin:0 auto}
+.brand{display:flex;align-items:center;gap:16px;margin-bottom:8px}
+.logo{width:52px;height:52px;border-radius:14px;display:grid;place-items:center;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));
+  box-shadow:0 10px 30px rgba(79,124,255,.45)}
+.logo svg{width:30px;height:30px}
+.brand h1{font-size:25px;letter-spacing:1px;display:flex;align-items:center;gap:10px}
+.badge{font-size:11px;padding:3px 10px;border-radius:20px;font-weight:600;
+  background:rgba(56,225,200,.16);color:var(--accent2);border:1px solid rgba(56,225,200,.35)}
+.brand .sub{color:var(--mut);font-size:13px;margin-top:3px}
+.flow{margin-left:auto;font-size:12px;color:var(--mut);display:flex;gap:18px}
+.flow b{color:var(--accent2);font-weight:600}
+
+.opts{display:grid;grid-template-columns:1.1fr 1.6fr auto;gap:14px;align-items:center;
+  background:var(--card);border:1px solid var(--line);border-radius:14px;
+  padding:14px 18px;margin:22px 0 6px;backdrop-filter:blur(12px)}
+.field{display:flex;flex-direction:column;gap:5px}
+.field label{font-size:11px;color:var(--mut);letter-spacing:.5px}
+.field select,.field input{
+  background:rgba(0,0,0,.28);border:1px solid var(--line);color:var(--txt);
+  border-radius:9px;padding:9px 12px;font-size:13px;font-family:inherit;outline:none}
+.field select:focus,.field input:focus{border-color:var(--accent)}
+.switch{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut);
+  white-space:nowrap;cursor:pointer;user-select:none}
+.switch input{accent-color:var(--accent2);width:15px;height:15px}
+
+.upload-row{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:20px 0 22px}
+.drop{
+  position:relative;border:1.5px dashed var(--line);border-radius:18px;
+  background:var(--card);backdrop-filter:blur(12px);
+  padding:32px 26px;min-height:224px;cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  text-align:center;transition:.25s;overflow:hidden}
+.drop:hover{border-color:var(--accent);transform:translateY(-3px);
+  box-shadow:0 14px 34px rgba(0,0,0,.28)}
+.drop.over{border-color:var(--accent2);background:rgba(56,225,200,.1);transform:scale(1.015)}
+.drop .ico{width:62px;height:62px;border-radius:50%;display:grid;place-items:center;
+  margin-bottom:13px;background:rgba(79,124,255,.18);border:1px solid var(--line)}
+.drop .ico svg{width:29px;height:29px}
+.drop h3{font-size:17px;margin-bottom:6px}
+.drop p{font-size:12.5px;color:var(--mut);line-height:1.7}
+.tag{margin-top:12px;font-size:11px;padding:3px 11px;border-radius:20px;
+  background:rgba(56,225,200,.14);color:var(--accent2);border:1px solid rgba(56,225,200,.3)}
+.drop .fileinfo{display:none;margin-top:14px;align-items:center;gap:10px;
+  background:rgba(0,0,0,.25);border:1px solid var(--line);
+  padding:10px 14px;border-radius:12px;max-width:100%}
+.drop.has .placeholder{display:none}
+.drop.has .fileinfo{display:flex}
+.fileinfo .fname{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;max-width:240px}
+.fileinfo .fsize{font-size:11px;color:var(--accent2);white-space:nowrap}
+.clear{margin-left:auto;background:none;border:none;color:var(--mut);cursor:pointer;font-size:16px}
+.clear:hover{color:#ff6b6b}
+
+.action{display:flex;align-items:center;gap:18px}
+.btn{border:none;cursor:pointer;font-family:inherit;font-size:15px;font-weight:600;
+  padding:14px 40px;border-radius:12px;color:#fff;letter-spacing:1px;
+  background:linear-gradient(135deg,var(--accent),#6a5cff);
+  box-shadow:0 12px 28px rgba(79,124,255,.4);transition:.2s}
+.btn:hover{transform:translateY(-2px);box-shadow:0 16px 34px rgba(79,124,255,.5)}
+.btn:disabled{opacity:.55;cursor:not-allowed;transform:none}
+.hint{font-size:12px;color:var(--mut);line-height:1.6}
+
+.progress{display:none;margin-top:22px}
+.progress.show{display:block}
+.steps{display:flex;gap:8px;margin-bottom:14px}
+.step{flex:1;height:6px;border-radius:6px;background:rgba(255,255,255,.1);overflow:hidden;position:relative}
+.step.on::after{content:"";position:absolute;inset:0;
+  background:linear-gradient(90deg,var(--accent),var(--accent2));animation:fill 1.1s ease forwards}
+@keyframes fill{from{transform:translateX(-100%)}to{transform:translateX(0)}}
+.ptext{font-size:13px;color:var(--accent2)}
+
+.result{display:none;margin-top:26px}
+.result.show{display:block;animation:up .4s ease}
+@keyframes up{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.metrics{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin-bottom:20px}
+.m{background:var(--card);border:1px solid var(--line);border-radius:14px;
+  padding:18px 10px;text-align:center;backdrop-filter:blur(10px)}
+.m .v{font-size:28px;font-weight:700}
+.m .l{font-size:12px;color:var(--mut);margin-top:5px}
+.c-auto{color:#3ddc84}.c-manual{color:#ffb020}.c-info{color:#7aa0ff}
+.c-crit{color:#ff5252}.c-high{color:#ff7a45}.c-med{color:#ffc53d}
+.res-card{background:var(--card);border:1px solid var(--line);border-radius:16px;
+  padding:22px 26px;backdrop-filter:blur(12px);display:flex;align-items:center;gap:16px}
+.res-card .ok{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;
+  background:rgba(61,220,132,.18);flex:none}
+.res-card .ok svg{width:26px;height:26px}
+.res-card h4{font-size:16px;margin-bottom:4px}
+.res-card p{font-size:12.5px;color:var(--mut)}
+.res-btns{margin-left:auto;display:flex;gap:12px}
+.btn2{border:1px solid var(--line);background:rgba(255,255,255,.07);color:var(--txt);
+  padding:11px 22px;border-radius:10px;cursor:pointer;font-family:inherit;font-size:13px;
+  font-weight:600;transition:.2s;text-decoration:none;display:inline-flex;align-items:center;gap:7px}
+.btn2:hover{border-color:var(--accent);background:rgba(79,124,255,.18)}
+.btn2.primary{background:linear-gradient(135deg,var(--accent2),#2bb6c4);border:none;color:#04222d}
+.err{display:none;margin-top:18px;background:rgba(255,82,82,.12);border:1px solid rgba(255,82,82,.4);
+  padding:14px 18px;border-radius:12px;font-size:13px;color:#ff9a9a}
+.err.show{display:block}
+.spin{width:18px;height:18px;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;
+  border-radius:50%;animation:rot .8s linear infinite;display:inline-block;vertical-align:middle}
+@keyframes rot{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">
+    <div class="logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 2 4 5v6c0 5 3.4 8.5 8 11 4.6-2.5 8-6 8-11V5l-8-3z"/>
+        <path d="M12 8v4M12 15.5h.01"/>
+      </svg>
+    </div>
+    <div>
+      <h1>望哨 Sentinel <span class="badge">2.0</span></h1>
+      <div class="sub">上传源代码，自动叠加三层纵深防护 · 支持 Flask / Spring Boot / Node.js / PHP / Go</div>
+    </div>
+    <div class="flow">
+      <span><b>1</b> 上传代码</span>
+      <span><b>2</b> 自动加固</span>
+      <span><b>3</b> 下载结果</span>
+    </div>
+  </div>
+
+  <div class="opts">
+    <div class="field">
+      <label>后端技术栈（auto 为自动识别）</label>
+      <select id="stackSel">
+        <option value="auto">自动识别</option>
+        <option value="flask">Python Flask</option>
+        <option value="spring">Java Spring Boot</option>
+        <option value="node">Node.js (Express / Koa)</option>
+        <option value="php">PHP (Laravel / ThinkPHP)</option>
+        <option value="go">Go (Gin / Echo)</option>
+        <option value="generic">通用（仅静态检测）</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>加固后验证地址（可选，需应用已运行）</label>
+      <input id="verifyUrl" type="text" placeholder="http://127.0.0.1:8000">
+    </div>
+    <label class="switch">
+      <input type="checkbox" id="semgrepOn" checked>
+      启用 Semgrep 静态扫描
+    </label>
+  </div>
+
+  <div class="upload-row">
+    <div class="drop" id="dropFe">
+      <input type="file" id="fileFe" hidden accept=".zip,.html,.htm,.js,.css,.mjs,.vue,.ts,.tsx,.jsx">
+      <div class="placeholder">
+        <div class="ico">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#8fb0ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>
+          </svg>
+        </div>
+        <h3>前端代码</h3>
+        <p>拖拽到此处，或点击选择<br>原生 HTML / Vue / React / Angular，建议打包为 ZIP</p>
+        <span class="tag">自动注入 CSP · 检测框架风险写法</span>
+      </div>
+      <div class="fileinfo">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#38e1c8" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        <span class="fname" id="feName"></span><span class="fsize" id="feSize"></span>
+        <button class="clear" data-clear="fe">✕</button>
+      </div>
+    </div>
+
+    <div class="drop" id="dropBe">
+      <input type="file" id="fileBe" hidden accept=".zip,.py,.java,.js,.ts,.php,.go,.json,.xml,.gradle">
+      <div class="placeholder">
+        <div class="ico">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#8fb0ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>
+          </svg>
+        </div>
+        <h3>后端代码</h3>
+        <p>拖拽到此处，或点击选择<br>Flask / Spring Boot / Express / Laravel / Gin，建议打包为 ZIP</p>
+        <span class="tag">自动注入安全中间件 + WAF 规则</span>
+      </div>
+      <div class="fileinfo">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#38e1c8" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        <span class="fname" id="beName"></span><span class="fsize" id="beSize"></span>
+        <button class="clear" data-clear="be">✕</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="action">
+    <button class="btn" id="startBtn">开始加固</button>
+    <span class="hint">叠加防护模式：不改动业务逻辑，仅新增安全中间件 / 安全头 / WAF 虚拟补丁</span>
+  </div>
+
+  <div class="progress" id="progress">
+    <div class="steps">
+      <div class="step" id="s1"></div><div class="step" id="s2"></div>
+      <div class="step" id="s3"></div><div class="step" id="s4"></div><div class="step" id="s5"></div>
+    </div>
+    <div class="ptext" id="ptext"><span class="spin"></span> 正在解析并加固代码，请稍候…</div>
+  </div>
+
+  <div class="err" id="err"></div>
+
+  <div class="result" id="result">
+    <div class="metrics" id="metrics"></div>
+    <div class="res-card">
+      <div class="ok">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#3ddc84" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+      </div>
+      <div>
+        <h4>加固完成</h4>
+        <p id="stackLine">已生成安全中间件、WAF 虚拟补丁与加固报告，可直接下载使用</p>
+      </div>
+      <div class="res-btns">
+        <a class="btn2" id="reportBtn" target="_blank">查看报告</a>
+        <a class="btn2 primary" id="downloadBtn">下载加固结果</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const state = { fe:null, be:null, taskId:null };
+
+function fmtSize(b){
+  if(b<1024) return b+' B';
+  if(b<1048576) return (b/1024).toFixed(1)+' KB';
+  return (b/1048576).toFixed(2)+' MB';
+}
+
+function bindDrop(dropId, inputId, key){
+  const drop=document.getElementById(dropId), input=document.getElementById(inputId);
+  drop.addEventListener('click',e=>{ if(!e.target.closest('.clear')) input.click(); });
+  input.addEventListener('change',()=>{ if(input.files[0]) setFile(key,input.files[0]); });
+  ['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over');}));
+  ['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over');}));
+  drop.addEventListener('drop',e=>{ const f=e.dataTransfer.files[0]; if(f) setFile(key,f); });
+}
+
+function setFile(key,file){
+  state[key]=file;
+  const drop=document.getElementById(key==='fe'?'dropFe':'dropBe');
+  drop.classList.add('has');
+  document.getElementById(key+'Name').textContent=file.name;
+  document.getElementById(key+'Size').textContent=fmtSize(file.size);
+}
+
+document.querySelectorAll('.clear').forEach(btn=>{
+  btn.addEventListener('click',e=>{
+    e.stopPropagation();
+    const key=btn.dataset.clear;
+    state[key]=null;
+    document.getElementById(key==='fe'?'dropFe':'dropBe').classList.remove('has');
+    document.getElementById(key==='fe'?'fileFe':'fileBe').value='';
+  });
+});
+
+bindDrop('dropFe','fileFe','fe');
+bindDrop('dropBe','fileBe','be');
+
+const btn=document.getElementById('startBtn'),
+  progress=document.getElementById('progress'),
+  result=document.getElementById('result'),
+  errBox=document.getElementById('err');
+
+btn.addEventListener('click',async()=>{
+  if(!state.fe && !state.be){ showErr('请至少上传前端或后端代码'); return; }
+  errBox.classList.remove('show'); result.classList.remove('show');
+  btn.disabled=true; progress.classList.add('show');
+  ['s1','s2','s3','s4','s5'].forEach(id=>document.getElementById(id).classList.remove('on'));
+  document.getElementById('s1').classList.add('on');
+
+  const fd=new FormData();
+  if(state.fe) fd.append('frontend',state.fe);
+  if(state.be) fd.append('backend',state.be);
+  fd.append('stack',document.getElementById('stackSel').value);
+  fd.append('verify_url',document.getElementById('verifyUrl').value.trim());
+  fd.append('semgrep',document.getElementById('semgrepOn').checked?'1':'0');
+
+  const timers=[
+    setTimeout(()=>document.getElementById('s2').classList.add('on'),500),
+    setTimeout(()=>document.getElementById('s3').classList.add('on'),1400),
+    setTimeout(()=>document.getElementById('s4').classList.add('on'),2600),
+  ];
+
+  try{
+    const res=await fetch('/api/harden',{method:'POST',body:fd});
+    const data=await res.json();
+    if(!res.ok || data.code!==200) throw new Error(data.msg||'加固失败');
+    document.getElementById('s5').classList.add('on');
+    state.taskId=data.task_id;
+    renderMetrics(data.summary);
+    const be=data.stats && data.stats.backend ? data.stats.backend : {};
+    document.getElementById('stackLine').textContent =
+      '技术栈：'+(be.label||'-')+'　入口：'+(be.entry||'-')+
+      '　已生成安全中间件、WAF 规则与加固报告';
+    document.getElementById('reportBtn').href='/api/report/'+data.task_id;
+    document.getElementById('downloadBtn').href='/api/download/'+data.task_id;
+    setTimeout(()=>{ progress.classList.remove('show'); result.classList.add('show'); },600);
+  }catch(err){
+    progress.classList.remove('show'); showErr(err.message);
+  }finally{
+    timers.forEach(clearTimeout); btn.disabled=false;
+  }
+});
+
+function renderMetrics(s){
+  const b=s.by_severity, st=s.by_status;
+  const items=[
+    ['c-auto',st['auto-fixed'],'已加固'],['c-manual',st['manual'],'需人工'],
+    ['c-crit',b.critical,'严重'],['c-high',b.high,'高危'],['c-med',b.medium,'中危']
+  ];
+  document.getElementById('metrics').innerHTML=items.map(([c,v,l])=>
+    `<div class="m"><div class="v ${c}">${v}</div><div class="l">${l}</div></div>`).join('');
+}
+
+function showErr(m){
+  errBox.textContent='⚠ '+m; errBox.classList.add('show');
+}
+</script>
+</body>
+</html>

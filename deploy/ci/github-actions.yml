@@ -1,0 +1,54 @@
+name: 望哨安全加固
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  harden:
+    name: 扫描 · 加固 · 验证
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r hardener/requirements.txt
+          pip install semgrep
+
+      - name: 执行加固
+        run: |
+          python hardener/cli.py \
+            --backend ./src \
+            --out ./wangsao-output \
+            --stack auto \
+            --json > ./wangsao-output-summary.json
+
+      - name: 上传加固产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: wangsao-hardening-result
+          path: |
+            wangsao-output/
+            wangsao-output-summary.json
+          retention-days: 30
+
+      - name: 高危问题阻断
+        run: |
+          python - <<'PY'
+          import json, sys
+          data = json.load(open("wangsao-output-summary.json", encoding="utf-8"))
+          stats = data.get("summary", {}).get("severity", {})
+          high = stats.get("high", 0)
+          print(f"high={high}")
+          if high > 0:
+              print("存在高危问题，请查看加固报告后重试")
+              sys.exit(1)
+          PY

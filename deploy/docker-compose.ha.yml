@@ -1,0 +1,111 @@
+# ============================================================
+# 望哨 Sentinel 2.0 · 高可用编排（WAF 双节点 + 应用双实例）
+# 前置负载均衡 → 2 个 Coraza WAF → 2 个应用实例 → L3 数据层
+# ============================================================
+name: wangsao-sentinel-ha
+
+networks:
+  front:
+  middle:
+    internal: true
+  back:
+    internal: true
+
+volumes:
+  l3-mysql:
+  l3-proxysql:
+
+services:
+  lb:
+    image: nginx:1.27-alpine
+    container_name: wangsao-lb
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./ha/nginx-lb.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - front
+    depends_on:
+      - waf1
+      - waf2
+
+  waf1: &waf
+    image: ghcr.io/corazawaf/coraza-caddy:latest
+    container_name: wangsao-waf1
+    restart: unless-stopped
+    environment:
+      WANGSAO_UPSTREAM: app1:8000
+    volumes:
+      - ./waf/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../protection/L1/coraza/wangsao_coraza.conf:/etc/coraza/wangsao_coraza.conf:ro
+      - ./crs:/etc/coraza/crs:ro
+    networks:
+      - front
+      - middle
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+
+  waf2:
+    <<: *waf
+    container_name: wangsao-waf2
+    environment:
+      WANGSAO_UPSTREAM: app2:8000
+
+  app1: &app
+    build:
+      context: ../protection/L2
+    container_name: wangsao-app1
+    restart: unless-stopped
+    environment:
+      APP_START_CMD: ${APP_START_CMD:-python3 app.py}
+      BUSINESS_PORTS: "8000"
+      ENABLE_IPTABLES: "false"
+      L3_DB_PROXY_HOST: l3
+      L3_DB_PROXY_PORT: "6033"
+      L3_DB_USER: ${L3_DB_USER:?请在 .env 设置}
+      L3_DB_PASSWORD: ${L3_DB_PASSWORD:?请在 .env 设置}
+      APP_SECRET_KEY: ${APP_SECRET_KEY:?请在 .env 设置}
+    volumes:
+      - ${APP_PATH:-./app}:/app:ro
+    networks:
+      - middle
+      - back
+    depends_on:
+      l3:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  app2:
+    <<: *app
+    container_name: wangsao-app2
+
+  l3:
+    build:
+      context: ../protection/L3
+    container_name: wangsao-l3
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env 设置}
+      MYSQL_DATABASE: ${L3_DB_NAME:-business_db}
+      MYSQL_USER: ${L3_DB_USER:?请在 .env 设置}
+      MYSQL_PASSWORD: ${L3_DB_PASSWORD:?请在 .env 设置}
+      PROXYSQL_ADMIN_PASSWORD: ${PROXYSQL_ADMIN_PASSWORD:?请在 .env 设置}
+      TZ: Asia/Shanghai
+    volumes:
+      - l3-mysql:/var/lib/mysql
+      - l3-proxysql:/var/lib/proxysql
+    networks:
+      - back
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -P 3306 -u root --silent || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s

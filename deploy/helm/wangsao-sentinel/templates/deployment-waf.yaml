@@ -1,0 +1,60 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "wangsao.fullname" . }}-waf
+  labels:
+    {{- include "wangsao.labels" . | nindent 4 }}
+    app.kubernetes.io/component: waf
+spec:
+  replicas: {{ .Values.replicaCount.waf }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: waf
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: waf
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      containers:
+        - name: waf
+          image: "{{ .Values.image.waf.repository }}:{{ .Values.image.waf.tag }}"
+          imagePullPolicy: {{ .Values.image.waf.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 80
+          env:
+            - name: WANGSAO_UPSTREAM
+              value: {{ .Values.upstream | quote }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/caddy/Caddyfile
+              subPath: Caddyfile
+            - name: config
+              mountPath: /etc/coraza/wangsao_coraza.conf
+              subPath: wangsao_coraza.conf
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.resources.waf | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "wangsao.fullname" . }}-waf
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

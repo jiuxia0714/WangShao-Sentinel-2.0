@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>望哨 管控中心 - 历史会话</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background: #f5f7fa; }
+        .navbar { background: linear-gradient(135deg, #1a237e, #283593); }
+        .navbar-brand { color: #fff !important; font-weight: 700; }
+        .nav-link { color: rgba(255,255,255,0.85) !important; }
+        .nav-link.active, .nav-link:hover { color: #fff !important; background: rgba(255,255,255,0.1); border-radius: 6px; }
+        .card { border: none; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+        .card-header { background: #fff; border-bottom: 1px solid #eee; font-weight: 600; }
+        .sess-card { cursor: pointer; transition: transform 0.15s, box-shadow 0.15s; height: 100%; }
+        .sess-card:hover { transform: translateY(-3px); box-shadow: 0 6px 18px rgba(0,0,0,0.12); }
+        .sess-card.running { border-left: 4px solid #4caf50; }
+        .sess-card.archived { border-left: 4px solid #3949ab; }
+        .live-dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:#4caf50;
+                    box-shadow:0 0 6px #4caf50; animation:pulse 1.2s infinite; margin-right:6px; }
+        @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:.4;} }
+        .dist-row { margin-bottom: 7px; }
+        .dist-label { font-size: 12px; display:flex; justify-content:space-between; }
+        .dist-bar { height: 8px; border-radius: 4px; }
+        .metric { background:#f7f8fc; border-radius:8px; padding:12px; text-align:center; }
+        .metric .v { font-size:24px; font-weight:700; }
+        .metric .l { font-size:12px; color:#777; }
+        .sev-critical { color:#b71c1c; font-weight:700; }
+        .sev-high { color:#e53935; }
+        .sev-medium { color:#fb8c00; }
+        .sev-low { color:#8d8d8d; }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark">
+        <div class="container-fluid">
+            <a class="navbar-brand" href="/">望哨 管控中心</a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav me-auto">
+                    <li class="nav-item"><a class="nav-link" href="/">态势总览</a></li>
+                    <li class="nav-item"><a class="nav-link" href="/logs">攻击日志</a></li>
+                    <li class="nav-item"><a class="nav-link" href="/rules">规则管理</a></li>
+                    <li class="nav-item"><a class="nav-link" href="/status">系统状态</a></li>
+                    <li class="nav-item"><a class="nav-link active" href="/history">历史记录</a></li>
+                </ul>
+                <ul class="navbar-nav">
+                    <li class="nav-item"><span class="nav-link">{{ username }}</span></li>
+                    <li class="nav-item"><a class="nav-link" href="/logout">退出</a></li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container-fluid p-4">
+        <!-- 当前运行会话 -->
+        <div class="card mb-4">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span><span class="live-dot"></span>当前运行会话</span>
+                <button class="btn btn-outline-primary btn-sm" onclick="manualArchive()">手动归档当前会话</button>
+            </div>
+            <div class="card-body" id="currentBox">
+                <span class="text-muted">加载中...</span>
+            </div>
+        </div>
+
+        <!-- 历史会话列表 -->
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span>历史会话归档</span>
+                <span class="text-muted small" id="sessCount">共 0 次</span>
+            </div>
+            <div class="card-body">
+                <div class="row g-3" id="sessList">
+                    <div class="col-12 text-center text-muted py-4">加载中...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 详情弹窗 -->
+    <div class="modal fade" id="detailModal" tabindex="-1">
+        <div class="modal-dialog modal-xl">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="detailTitle">会话详情</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body" id="detailBody">加载中...</div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        let sessions = [];
+        let modal = null;
+
+        async function getJson(url, opts) {
+            const r = await fetch(url, opts);
+            return r.json();
+        }
+
+        function esc(s) {
+            return String(s == null ? '' : s).replace(/[&<>"]/g, c =>
+                ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+        }
+
+        function fmtDuration(a, b) {
+            if (!a || !b) return '—';
+            const t1 = new Date(a.replace(/-/g,'/')), t2 = new Date(b.replace(/-/g,'/'));
+            let sec = Math.max(0, Math.round((t2 - t1)/1000));
+            const h = Math.floor(sec/3600); sec -= h*3600;
+            const m = Math.floor(sec/60); sec -= m*60;
+            return (h? h+'小时':'') + (m? m+'分':'') + ((!h && !m)? sec+'秒':'');
+        }
+
+        async function loadList() {
+            const res = await getJson('/api/history');
+            sessions = res.data || [];
+            document.getElementById('sessCount').textContent = '共 ' + sessions.length + ' 次';
+
+            const current = sessions.find(s => s.status === 'running');
+            const curBox = document.getElementById('currentBox');
+            if (current) {
+                curBox.innerHTML = `
+                    <div class="row align-items-center">
+                        <div class="col-md-4">
+                            <div class="fw-bold">${esc(current.title)}</div>
+                            <div class="text-muted small">开始于 ${esc(current.started_at)}</div>
+                        </div>
+                        <div class="col-md-5">
+                            <div class="row text-center">
+                                <div class="col"><div class="metric"><div class="v text-danger">${current.total_attacks}</div><div class="l">本次攻击</div></div></div>
+                                <div class="col"><div class="metric"><div class="v text-success">${current.blocked_count}</div><div class="l">已拦截</div></div></div>
+                            </div>
+                        </div>
+                        <div class="col-md-3 text-end">
+                            <button class="btn btn-sm btn-primary" onclick="openDetail(${current.id})">查看实时详情</button>
+                        </div>
+                    </div>`;
+            } else {
+                curBox.innerHTML = '<span class="text-muted">暂无运行中的会话</span>';
+            }
+
+            const list = document.getElementById('sessList');
+            const archived = sessions.filter(s => s.status !== 'running');
+            if (!archived.length) {
+                list.innerHTML = '<div class="col-12 text-center text-muted py-4">暂无历史归档，关闭系统时将自动保存本次防护信息</div>';
+            } else {
+                list.innerHTML = archived.map(s => `
+                    <div class="col-md-4">
+                        <div class="card sess-card archived" onclick="openDetail(${s.id})">
+                            <div class="card-body">
+                                <div class="d-flex justify-content-between">
+                                    <span class="fw-bold">${esc(s.title)}</span>
+                                    <span class="badge bg-secondary">已归档</span>
+                                </div>
+                                <div class="text-muted small mt-2">
+                                    ${esc(s.started_at)}<br>至 ${esc(s.ended_at)}<br>
+                                    时长约 ${fmtDuration(s.started_at, s.ended_at)}
+                                </div>
+                                <div class="row text-center mt-3">
+                                    <div class="col"><div class="metric"><div class="v text-danger">${s.total_attacks}</div><div class="l">攻击</div></div></div>
+                                    <div class="col"><div class="metric"><div class="v text-success">${s.blocked_count}</div><div class="l">拦截</div></div></div>
+                                </div>
+                                ${s.note ? `<div class="small text-warning mt-2">${esc(s.note)}</div>` : ''}
+                            </div>
+                        </div>
+                    </div>`).join('');
+            }
+        }
+
+        function distBlock(title, arr) {
+            arr = arr || [];
+            const total = arr.reduce((a,x) => a + x.count, 0) || 1;
+            const colors = ['#3949ab','#5c6bc0','#7986cb','#9fa8da','#c5cae9'];
+            return `
+                <div class="col-md-4 mb-3">
+                    <div class="fw-semibold small mb-2">${title}</div>
+                    ${arr.length ? arr.slice(0,8).map((x,i) => {
+                        const pct = Math.round(x.count/total*100);
+                        return `<div class="dist-row">
+                            <div class="dist-label"><span>${esc(x.name)}</span><span>${x.count} · ${pct}%</span></div>
+                            <div class="progress dist-bar"><div class="progress-bar" style="width:${pct}%;background:${colors[i%colors.length]}"></div></div>
+                        </div>`;
+                    }).join('') : '<div class="text-muted small">无数据</div>'}
+                </div>`;
+        }
+
+        async function openDetail(id) {
+            const res = await getJson('/api/history/' + id);
+            const d = res.data;
+            if (!d) { alert('加载失败'); return; }
+            document.getElementById('detailTitle').textContent = d.title + '（' + (d.status === 'running' ? '运行中' : '已归档') + '）';
+
+            const sevClass = s => 'sev-' + (s || 'low');
+            const events = d.events || [];
+            document.getElementById('detailBody').innerHTML = `
+                <div class="row g-2 mb-3">
+                    <div class="col-3"><div class="metric"><div class="v text-danger">${d.total_attacks}</div><div class="l">攻击总数</div></div></div>
+                    <div class="col-3"><div class="metric"><div class="v text-success">${d.blocked_count}</div><div class="l">已拦截</div></div></div>
+                    <div class="col-3"><div class="metric"><div class="v">${esc(d.started_at ? d.started_at.slice(11) : '')}</div><div class="l">开始时间</div></div></div>
+                    <div class="col-3"><div class="metric"><div class="v">${esc(d.ended_at ? d.ended_at.slice(11) : '进行中')}</div><div class="l">结束时间</div></div></div>
+                </div>
+                <div class="row">
+                    ${distBlock('攻击类型分布', d.type_dist)}
+                    ${distBlock('来源IP分布', d.ip_dist)}
+                    ${distBlock('来源地域分布', d.region_dist)}
+                    ${distBlock('各层分布', d.layer_dist)}
+                    ${distBlock('严重级别分布', d.severity_dist)}
+                </div>
+                ${d.note ? `<div class="alert alert-warning py-2 small">${esc(d.note)}</div>` : ''}
+                <div class="fw-semibold small mb-2">攻击明细（${events.length} 条${d.total_attacks > events.length ? '，仅展示快照保留部分' : ''}）</div>
+                <div class="table-responsive" style="max-height:360px">
+                    <table class="table table-sm table-hover">
+                        <thead style="position:sticky;top:0;background:#fff">
+                            <tr><th>时间</th><th>层</th><th>类型</th><th>严重</th><th>源IP</th><th>目标</th><th>结果</th></tr>
+                        </thead>
+                        <tbody>
+                            ${events.length ? events.map(e => `
+                                <tr title="${esc(e.payload)}">
+                                    <td class="small">${esc(e.timestamp)}</td>
+                                    <td>${esc(e.layer)}</td>
+                                    <td class="small">${esc(e.attack_type)}</td>
+                                    <td class="${sevClass(e.severity)} small">${esc(e.severity)}</td>
+                                    <td class="small">${esc(e.source_ip)}</td>
+                                    <td class="small">${esc(e.target_url)}</td>
+                                    <td class="small">${esc(e.action)}</td>
+                                </tr>`).join('') : '<tr><td colspan="7" class="text-center text-muted py-3">本会话暂无攻击记录</td></tr>'}
+                        </tbody>
+                    </table>
+                </div>`;
+
+            if (!modal) modal = new bootstrap.Modal(document.getElementById('detailModal'));
+            modal.show();
+        }
+
+        async function manualArchive() {
+            if (!confirm('确定归档当前会话吗？归档后将开启一个新会话，历史记录可随时查看。')) return;
+            const res = await getJson('/api/history/archive', {method:'POST'});
+            alert(res.msg || '操作完成');
+            loadList();
+        }
+
+        loadList();
+        // 运行中会话数字每 5 秒刷新
+        setInterval(() => { if (sessions.some(s => s.status === 'running')) loadList(); }, 5000);
+    </script>
+</body>
+</html>

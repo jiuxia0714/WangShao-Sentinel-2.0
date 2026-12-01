@@ -1,0 +1,18 @@
+# Caddyfile —— 望哨 宿主边缘反向代理
+# 作用：监听本机所有网卡的 :80，把外部真实访客的请求转发给 L1 容器(127.0.0.1:8088)，
+#       并自动在 X-Forwarded-For 中追加“真实对端 IP”。L1 的 nginx realip 据此还原
+#       真实访客 IP，使限流 / 404 爆破 / 封禁 / 攻击日志全部按真实 IP 独立生效，
+#       从而做到“谁攻击封谁”，不会因 Docker NAT 把所有访客当成同一个 IP 而连坐。
+{
+	admin off
+	auto_https off
+	skip_install_trust
+}
+
+:80 {
+	encode gzip
+	reverse_proxy 127.0.0.1:8088 {
+		# 透传浏览器原始 Host（内网 IP / 穿透域名均可），XFF 由 Caddy 自动追加真实 IP
+		header_up Host {host}
+	}
+}

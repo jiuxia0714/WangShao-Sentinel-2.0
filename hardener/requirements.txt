@@ -1,0 +1,8 @@
+# 望哨 Sentinel 2.0 · 加固引擎依赖
+Flask>=3.0
+# 桌面窗口模式需要；仅使用 Web 版 / CLI 时可不装
+pywebview>=5.0
+# 可选：静态扫描增强
+# semgrep>=1.60
+# 可选：打包 exe
+# pyinstaller>=6.0

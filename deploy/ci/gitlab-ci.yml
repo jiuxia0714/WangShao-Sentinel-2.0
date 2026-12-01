@@ -1,0 +1,39 @@
+stages:
+  - harden
+  - verify
+
+variables:
+  PYTHONUNBUFFERED: "1"
+
+wangsao-harden:
+  stage: harden
+  image: python:3.12-slim
+  before_script:
+    - pip install --no-cache-dir -r hardener/requirements.txt
+    - pip install --no-cache-dir semgrep
+  script:
+    - python hardener/cli.py --backend ./src --out ./wangsao-output --stack auto --json > summary.json
+    - cat summary.json
+  artifacts:
+    name: wangsao-hardening-result
+    paths:
+      - wangsao-output/
+      - summary.json
+    expire_in: 30 days
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+wangsao-gate:
+  stage: verify
+  image: python:3.12-slim
+  needs: ["wangsao-harden"]
+  script:
+    - |
+      python - <<'PY'
+      import json, sys
+      data = json.load(open("summary.json", encoding="utf-8"))
+      high = data.get("summary", {}).get("severity", {}).get("high", 0)
+      print("high =", high)
+      sys.exit(1 if high > 0 else 0)
+      PY
