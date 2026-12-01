@@ -1,0 +1,29 @@
+# 第三方组件说明
+
+望哨 Sentinel 2.0 不自研核心防护引擎，以下组件按其各自许可证分发或由使用者自行获取。
+本仓库不包含这些组件的二进制，仅包含配置文件与集成代码。
+
+| 组件 | 用途 | 许可证 | 获取方式 |
+|---|---|---|---|
+| OWASP Coraza | WAF 引擎 | Apache-2.0 | `ghcr.io/corazawaf/coraza-caddy` |
+| OWASP CRS | WAF 规则集 | Apache-2.0 | https://github.com/coreruleset/coreruleset |
+| Caddy | 反向代理 | Apache-2.0 | 随 Coraza 镜像 |
+| Semgrep | 静态代码扫描 | LGPL-2.1 | `pip install semgrep` |
+| Nuclei | 漏洞 POC 扫描 | MIT | https://github.com/projectdiscovery/nuclei |
+| OpenRASP | 运行时防护 | Apache-2.0 | https://github.com/baidu/openrasp |
+| ProxySQL | 数据库代理 | GPL-3.0 | 随 L3 镜像 |
+| MySQL | 数据库 | GPL-2.0 | 随 L3 镜像 |
+| Prometheus | 指标采集 | Apache-2.0 | 官方镜像 |
+| Grafana | 可视化 | AGPL-3.0 | 官方镜像 |
+| Flask | Web 框架 | BSD-3-Clause | `pip install flask` |
+| pywebview | 桌面窗口 | BSD-3-Clause | `pip install pywebview` |
+
+## 许可证注意事项
+
+- **GPL-3.0（ProxySQL）**：以独立容器方式调用，不修改其源码，通常不构成衍生作品；
+  若你修改并分发 ProxySQL 本身，需遵守 GPL-3.0。
+- **AGPL-3.0（Grafana）**：以独立服务方式提供，未修改源码；如对外提供修改版 Grafana 服务，
+  需按 AGPL 开源修改部分。
+- **LGPL-2.1（Semgrep）**：以独立进程调用，不链接其库。
+
+以上仅为工程实践说明，不构成法律意见。商业使用前请自行确认许可证义务。
