@@ -1,0 +1,246 @@
+# ============================================================
+# 望哨 三层安全防护架构 - Docker Compose 编排文件
+# ============================================================
+# ⚠️ 历史文件（1.0 遗留）：本文件由旧版解析器生成，其中的相对路径
+#    （./backend、./frontend、./L3/init-business.sql）基于旧目录结构，
+#    在当前仓库中不能直接 docker compose up。
+#    2.0 的正式部署编排见：deploy/docker-compose.yml
+# ============================================================
+# 生成时间: 2026-09-09 15:41:35
+# Compose 版本: 3.8
+#
+# 网络架构:
+#   blueshield-front  - 公网接入网络（仅L1连接，映射80/443）
+#   blueshield-middle - L1↔L2 内部网络（隔离公网）
+#   blueshield-back   - L2↔L3 内部网络（严格隔离，禁止公网）
+#
+# 启动顺序: L3(数据禁区) → L2(业务沙箱) → L1(WAF网关)
+# 重启策略: always（异常自动重启）
+# 日志策略: json-file, 单文件100MB, 保留5个, 压缩
+# ============================================================
+
+version: 3.8
+networks:
+  blueshield-front:
+    driver: bridge
+  blueshield-middle:
+    driver: bridge
+    internal: true
+  blueshield-back:
+    driver: bridge
+    internal: true
+volumes:
+  l3-mysql-data:
+    driver: local
+  l3-proxysql-data:
+    driver: local
+services:
+  blueshield-l3:
+    image: "blueshield-l3:latest"
+    container_name: "blueshield-l3"
+    restart: always
+    hostname: "blueshield-l3"
+    networks:
+      blueshield-back:
+        aliases:
+          - "l3-database"
+          - "blueshield-l3"
+    expose:
+      - 6033
+      - 6032
+      - 3306
+    volumes:
+      - "./L3/init-business.sql:/docker-entrypoint-initdb.d/init-business.sql:ro"
+      - "./L3/mask-rules.conf:/etc/blueshield/mask-rules.conf:ro"
+      - "l3-mysql-data:/var/lib/mysql"
+      - "l3-proxysql-data:/var/lib/proxysql"
+    environment:
+      MYSQL_DATABASE: business_db
+      MYSQL_USER: app_user
+      MYSQL_PASSWORD: "Blueshield@App2024"
+      RATE_LIMIT_PER_MINUTE: 100
+      MAX_RESULT_ROWS: 1000
+      BULK_EXPORT_THRESHOLD: 5000
+      BLUESHIELD_LAYER: L3
+      TZ: Asia/Shanghai
+      MYSQL_ROOT_HOST: 127.0.0.1
+      MYSQL_ROOT_PASSWORD: "Blueshield@Root2024"
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "mysqladmin ping -h 127.0.0.1 -P 3306 -u root --silent || exit 1"
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    resources:
+      limits:
+        cpus: 4.0
+        memory: 4G
+      reservations:
+        cpus: 0.5
+        memory: 2G
+    logging:
+      driver: "json-file"
+      options:
+        max-size: 100m
+        max-file: 5
+        compress: "true"
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+      - SYS_PTRACE
+    tmpfs:
+      - "/tmp:rw,size=128m,mode=1777"
+      - "/run/mysqld:rw,size=64m,mode=0755"
+    labels:
+      com.blueshield.layer: L3
+      com.blueshield.role: "database-guard"
+      com.blueshield.description: "数据禁区层 - 数据库安全代理"
+      com.blueshield.no-public-access: "true"
+  blueshield-l2:
+    image: "blueshield-l2:latest"
+    container_name: "blueshield-l2"
+    restart: always
+    hostname: "blueshield-l2"
+    networks:
+      blueshield-middle:
+        aliases:
+          - "l2-backend"
+          - "blueshield-l2"
+      blueshield-back:
+        aliases:
+          - "l2-backend"
+          - "blueshield-l2"
+    expose:
+      - 5000
+    volumes:
+      - "./backend:/app:ro"
+      - "./L2/app.env:/app/.env:ro"
+    environment:
+      APP_START_CMD: python3 app.py
+      APP_WORKDIR: /app
+      BUSINESS_PORTS: 5000
+      L3_DB_PROXY_HOST: "l3-database"
+      L3_DB_PROXY_PORT: 6033
+      RATE_LIMIT_RPS: 100
+      MAX_RESULT_ROWS: 1000
+      BLUESHIELD_LAYER: L2
+      TZ: Asia/Shanghai
+      L1_GATEWAY_HOST: "blueshield-l1"
+    depends_on:
+      blueshield-l3:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "curl -f http://localhost:5000/health || wget -qO- http://localhost:5000/health || exit 1"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    resources:
+      limits:
+        cpus: 4.0
+        memory: 2G
+      reservations:
+        cpus: 0.5
+        memory: 1G
+    logging:
+      driver: "json-file"
+      options:
+        max-size: 100m
+        max-file: 5
+        compress: "true"
+    security_opt:
+      - "no-new-privileges:true"
+      - "seccomp=unconfined"
+    cap_add:
+      - NET_ADMIN
+    cap_drop:
+      - ALL
+    tmpfs:
+      - "/tmp:rw,size=64m,mode=1777"
+    read_only: false
+    labels:
+      com.blueshield.layer: L2
+      com.blueshield.role: "business-sandbox"
+      com.blueshield.description: "核心业务层 - 沙箱运行环境"
+  blueshield-l1:
+    image: "blueshield-l1:latest"
+    container_name: "blueshield-l1"
+    restart: always
+    hostname: "blueshield-l1"
+    networks:
+      blueshield-front: {}
+      blueshield-middle:
+        aliases:
+          - "l1-gateway"
+          - "blueshield-l1"
+    ports:
+      - "80:80"
+      - "443:443"
+    expose:
+      - 80
+      - 443
+    volumes:
+      - "./frontend:/app:ro"
+      - "./L1/nginx-location.conf:/etc/nginx/conf.d/default.conf:ro"
+    environment:
+      SERVER_NAME: _
+      RATE_LIMIT_RPS: 10
+      RATE_LIMIT_BURST: 20
+      BLUESHIELD_LAYER: L1
+      TZ: Asia/Shanghai
+    depends_on:
+      blueshield-l2:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - "-f"
+        - "http://localhost:80/health"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    resources:
+      limits:
+        cpus: 2.0
+        memory: 1G
+      reservations:
+        cpus: 0.5
+        memory: 512M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: 100m
+        max-file: 5
+        compress: "true"
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+      - CHOWN
+      - SETGID
+      - SETUID
+    sysctls:
+      net.core.somaxconn: 65535
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    labels:
+      com.blueshield.layer: L1
+      com.blueshield.role: "waf-gateway"
+      com.blueshield.description: "外域接入层 - WAF反向代理"

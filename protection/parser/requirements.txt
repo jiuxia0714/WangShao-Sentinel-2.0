@@ -1,0 +1,14 @@
+# requirements.txt
+# 望哨 代码解析与自动配置生成引擎 - 依赖清单
+#
+# 本脚本仅使用 Python 标准库，无需安装第三方依赖。
+# 支持 Python 3.10+
+#
+# 标准库模块：
+# - os, sys, re, json, hashlib, shutil, logging
+# - pathlib, datetime, typing, dataclasses, collections
+#
+# 如未来需要扩展，可添加以下可选依赖：
+# PyYAML>=6.0          # YAML 配置文件解析（当前使用内置简单解析器）
+# python-magic>=0.4.27  # 文件类型识别（当前使用扩展名判断）
+# chardet>=5.0.0        # 文件编码检测（当前使用 errors='ignore'）

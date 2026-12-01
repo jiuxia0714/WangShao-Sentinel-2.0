@@ -1,0 +1,22 @@
+# requirements.txt
+# 望哨 前置扫描与自动加固模块 - 依赖清单
+#
+# 本脚本主要调用外部安全工具（Nmap、Nuclei），Python 端仅使用标准库。
+# 支持 Python 3.10+
+#
+# 标准库模块：
+# - os, sys, re, json, time, shutil, logging, subprocess
+# - xml.etree.ElementTree, datetime, pathlib, typing, dataclasses
+# - collections.defaultdict
+#
+# 外部工具依赖（必须安装）：
+# - Nmap >= 7.80  (端口扫描与服务识别)
+# - Nuclei >= 2.9.0 (漏洞扫描与 POC 检测)
+#
+# 可选 Python 依赖（用于报告美化，如不安装则使用内置 HTML 生成器）：
+# Jinja2>=3.1.0    # HTML 模板引擎（当前使用内置字符串拼接，无需安装）
+#
+# 安装外部工具：
+#   Ubuntu/Debian:  sudo apt install nmap && go install github.com/projectdiscovery/nuclei/v2/cmd/nuclei@latest
+#   macOS:          brew install nmap && brew install nuclei
+#   Windows:        choco install nmap && go install github.com/projectdiscovery/nuclei/v2/cmd/nuclei@latest
